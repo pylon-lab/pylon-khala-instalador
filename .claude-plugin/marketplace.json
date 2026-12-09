@@ -1,0 +1,18 @@
+{
+  "name": "pylon-khala",
+  "owner": {
+    "name": "Pylon"
+  },
+  "plugins": [
+    {
+      "name": "brain",
+      "source": "./paquetes/brain",
+      "description": "El cerebro de un agente de Pylon Khala: abrir, anotar, cerrar, compilar, entregar y recibir."
+    },
+    {
+      "name": "core",
+      "source": "./paquetes/core",
+      "description": "El núcleo de Pylon Khala, junto al cerebro: quién puede usar cada agente y con qué llave, los mensajes entre agentes, las rutinas (lo que un agente hace solo, con el motor del servidor), el traslado seguro de llaves entre computadoras, el panel y el instalador. No trae ninguna conexión a una herramienta: cada una viene en su módulo."
+    }
+  ]
+}

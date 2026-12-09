@@ -1,0 +1,41 @@
+{
+  "description": "Carga el cerebro al abrir la sesión y guarda lo anotado antes de compactar y al salir.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/programa/brain.mjs", "gancho", "inicio"],
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/programa/brain.mjs", "gancho", "antes-de-compactar"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/programa/brain.mjs", "gancho", "fin"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

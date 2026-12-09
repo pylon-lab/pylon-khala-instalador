@@ -1,0 +1,13 @@
+# Permisos de la empresa. Un solo archivo para toda la empresa.
+# Formato: la especificación de Khala, sección 10.
+# Un cambio en este archivo lo aprueba una persona de gerencia.
+
+equipos: [gerencia, todos]
+
+# Cada persona, por su correo de la empresa: su usuario de GitHub y sus equipos. No se inventan.
+personas:
+
+accesos:
+  "area-empresa":  { escribe: [gerencia], lee: [todos] }
+  "sistema-*":     { escribe: [gerencia] }
+  "*":             { administra: [gerencia] }

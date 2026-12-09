@@ -1,0 +1,47 @@
+{
+  "description": "Comprueba que quien abre el agente sigue en la empresa: al abrir la sesión y antes de cada mensaje. En el servidor, anota la sesión abierta para que el motor despierte al agente ahí, a la vista.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/programa/identidad.mjs", "inicio"],
+            "timeout": 45
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/programa/sesion.mjs", "registrar"],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/programa/identidad.mjs", "puerta"],
+            "timeout": 45
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/programa/sesion.mjs", "fin"],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
