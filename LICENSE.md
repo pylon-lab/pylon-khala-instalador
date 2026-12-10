@@ -1,5 +1,5 @@
 Pylon Khala
-Copyright (c) 2026 Pylon
+Copyright (c) 2026 GRUPO MOLINO DIGITAL S.A.C.S., RUC 20611252235, Perú
 
 Este software se ofrece bajo la licencia PolyForm Internal Use 1.0.0. En corto, y sin reemplazar al texto de
 la licencia: una empresa puede bajarlo, usarlo y adaptarlo para su propia operación; no puede redistribuirlo
