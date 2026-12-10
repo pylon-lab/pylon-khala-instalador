@@ -1,5 +1,5 @@
 // Lo mínimo para que un programa del paquete sea un servidor de herramientas (MCP) por la entrada y la
-// salida, sin librerías. Lo usan los servidores propios de los módulos. Slack tiene su copia, más antigua.
+// salida, sin librerías. Lo usan los servidores propios de las conexiones. Slack tiene su copia, más antigua.
 //
 //   servir({ nombre, herramientas, instrucciones, ocultar })
 //   herramientas: { nombre: { descripcion, entrada, obligatorias, hacer(args) } }

@@ -1,5 +1,5 @@
 {
-  "description": "Comprueba que quien abre el agente sigue en la empresa: al abrir la sesión y antes de cada mensaje. En el servidor, anota la sesión abierta para que el motor despierte al agente ahí, a la vista.",
+  "description": "Comprueba que quien abre el agente sigue en la empresa: al abrir la sesión y antes de cada mensaje. En el servidor, anota la sesión abierta para que el motor despierte al agente ahí, a la vista. En la computadora de una persona, avisa al abrir si la empresa aprobó una versión nueva de Khala, para que el agente pregunte antes de instalarla.",
   "hooks": {
     "SessionStart": [
       {
@@ -14,6 +14,12 @@
             "type": "command",
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/programa/sesion.mjs", "registrar"],
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/programa/actualizar.mjs", "revisar"],
             "timeout": 30
           }
         ]

@@ -230,6 +230,37 @@ function hermanos(raiz) {
     .filter((n) => n !== path.basename(raiz));
 }
 
+// Cómo se llaman, en un agente, las dos carpetas de mensajes de su cerebro: la de los que le dejaron y la de
+// los suyos por repartir. Hasta el 9-dic-2026 fueron `bandeja` y `salida`. Cada agente es un repositorio que
+// vive en GitHub y en varias computadoras, y no todas reciben la versión nueva el mismo día: por eso el nombre
+// se decide por agente, mirando su carpeta `brain/`. Si tiene alguna de las de ahora, usa las de ahora; si no,
+// y tiene alguna de las de antes, todavía no se mudó y sigue con las de antes; si no tiene ninguna, es nuevo y
+// nace con las de ahora. Las dos van siempre juntas. Un agente se muda con `agente.mjs mudar-mensajes`, del núcleo.
+// Es la misma regla que `carpetasDeMensajes` en paquetes/core/programa/comun.mjs: el cerebro no importa nada
+// del núcleo, así que está escrita dos veces. Si cambia una, cambia la otra.
+const MENSAJES = { entrada: 'mensajes-entrada', salida: 'mensajes-salida' };
+const MENSAJES_DE_ANTES = { entrada: 'bandeja', salida: 'salida' };
+function carpetasDeMensajes(carpetaDelCerebro) {
+  const tiene = (nombres) => Object.values(nombres).some((n) => fs.existsSync(path.join(carpetaDelCerebro, n)));
+  return { ...(!tiene(MENSAJES) && tiene(MENSAJES_DE_ANTES) ? MENSAJES_DE_ANTES : MENSAJES) };
+}
+
+// Las dos carpetas de mensajes de un agente, con el nombre que les toca: { entrada, salida }.
+function mensajesDe(raiz) {
+  return carpetasDeMensajes(path.join(raiz, 'brain'));
+}
+
+// Lo que quedó en las carpetas de antes de un agente que ya se mudó: lo deja una computadora con la versión
+// anterior del paquete. Ahí no lo ve nadie hasta que el cartero lo pasa a la carpeta de ahora. El cerebro no
+// mueve nada: solo lo cuenta y lo dice. Devuelve la línea del aviso, o '' si no quedó nada.
+function avisoDeAntes(raiz) {
+  const brain = path.join(raiz, 'brain');
+  if (!Object.values(MENSAJES).some((n) => fs.existsSync(path.join(brain, n)))) return '';
+  const n = Object.values(MENSAJES_DE_ANTES).reduce((s, c) => s + archivosMd(path.join(brain, c)).length, 0);
+  if (!n) return '';
+  return n === 1 ? 'Hay 1 mensaje en la carpeta de antes; el cartero lo recoge en su próxima pasada.' : `Hay ${n} mensajes en la carpeta de antes; el cartero los recoge en su próxima pasada.`;
+}
+
 // ---------- git ----------
 
 function git(dir, args, ms = 30000) {
@@ -305,7 +336,8 @@ function comprobarPermiso(raiz) {
 function devolverAlRemoto(raiz) {
   if (!git(raiz, ['rev-parse', '--abbrev-ref', '@{u}']).ok) return '';
   const propios = git(raiz, ['log', '--format=%s', '@{u}..HEAD']).out.split(/\r?\n/).filter(Boolean);
-  if (propios.some((a) => !/^(brain\(|bandeja: )/.test(a))) return 'Hay cambios guardados que no hizo el paquete: no se tocaron.';
+  // Lo que el paquete guarda empieza con «brain(» o con «mensajes: »; hasta el 9-dic-2026, con «bandeja: ».
+  if (propios.some((a) => !/^(brain\(|mensajes: |bandeja: )/.test(a))) return 'Hay cambios guardados que no hizo el paquete: no se tocaron.';
   if (propios.length) git(raiz, ['reset', '--quiet', '--mixed', '@{u}']);
   if (!git(raiz, ['status', '--porcelain', '--', 'brain']).out) return propios.length ? 'Se deshizo lo que estaba guardado sin subir.' : '';
   const s = git(raiz, ['stash', 'push', '--quiet', '--include-untracked', '-m', `brain: sin permiso para subir (${hoy()})`, '--', 'brain']);
@@ -441,7 +473,12 @@ function rutinaEnCurso(raiz) {
   if (process.env.KHALA_RUTINA) return process.env.KHALA_RUTINA;
   const sesion = process.env.CLAUDE_CODE_SESSION_ID;
   if (!sesion) return null;
-  const pedido = path.join(path.dirname(path.dirname(raiz)), 'motor', 'sesiones', path.basename(raiz), `${sesion}.pedido.json`);
+  // Lo que anota el motor está en <instalación>/datos-motor; una instalación anterior al 9-dic-2026 lo tiene en
+  // «motor». El cerebro no usa el núcleo, así que repite aquí su regla («datosDelMotor»): la nueva si existe;
+  // si no, la de antes si existe; si no hay ninguna, la nueva.
+  const inst = path.dirname(path.dirname(raiz));
+  const motor = !fs.existsSync(path.join(inst, 'datos-motor')) && fs.existsSync(path.join(inst, 'motor')) ? 'motor' : 'datos-motor';
+  const pedido = path.join(inst, motor, 'sesiones', path.basename(raiz), `${sesion}.pedido.json`);
   try { return JSON.parse(fs.readFileSync(pedido, 'utf8')).rutina || 'un pedido del motor'; } catch { return null; }
 }
 
@@ -472,9 +509,10 @@ function nivelDe(raiz, correo) {
 }
 
 // Quién subió un archivo de la bandeja: el autor del commit que lo agregó, y el texto de ese commit.
-// Si todavía no está guardado, lo dejó esta computadora.
+// Si todavía no está guardado, lo dejó esta computadora. Con --follow: si el mensaje cambió de carpeta en la
+// mudanza de las carpetas de mensajes, cuenta quién lo subió primero, no quien lo mudó.
 function autorDe(raiz, rel) {
-  const r = git(raiz, ['log', '--diff-filter=A', '-1', '--format=%ae%x09%s', '--', rel]);
+  const r = git(raiz, ['log', '--follow', '--diff-filter=A', '-1', '--format=%ae%x09%s', '--', rel]);
   if (!r.ok || !r.out) return { correo: correoPersona(raiz), texto: '' };
   const [correo, ...resto] = r.out.split('\t');
   return { correo: correo.toLowerCase(), texto: resto.join('\t') };
@@ -485,7 +523,7 @@ function autorDe(raiz, rel) {
 function verificar(raiz, m) {
   const persona = String(m.datos.persona || '').toLowerCase();
   if (!persona || persona === 'desconocida') return { persona: 'desconocida', verificada: false };
-  const autor = autorDe(raiz, `brain/bandeja/${m.nombre}`);
+  const autor = autorDe(raiz, `brain/${mensajesDe(raiz).entrada}/${m.nombre}`);
   if (/\(cartero\)$/.test(autor.texto)) return { persona, verificada: m.datos.persona_verificada === 'si' };
   if (persona === 'sistema') return { persona, verificada: autor.correo === correoPersona(raiz) };
   return { persona, verificada: autor.correo === persona };
@@ -798,10 +836,12 @@ function contexto(raiz, s, origen, sincronizacion) {
   L.push('- Al juntar respuestas de varios agentes, di de quién es cada una.');
   L.push('');
 
-  const enBandeja = mensajes(path.join(brain, 'bandeja')).length;
-  const enSalida = mensajes(path.join(brain, 'salida')).length;
+  const carpetas = carpetasDeMensajes(brain);
+  const enBandeja = mensajes(path.join(brain, carpetas.entrada)).length;
+  const enSalida = mensajes(path.join(brain, carpetas.salida)).length;
   if (enBandeja) L.push(`**Hay ${enBandeja} ${enBandeja === 1 ? 'mensaje' : 'mensajes'} en la bandeja.** Avísale a la persona y usa \`brain:recibir\`.`, '');
-  if (enSalida) L.push(`Hay ${enSalida} ${enSalida === 1 ? 'mensaje' : 'mensajes'} en \`brain/salida/\` esperando reparto.`, '');
+  if (enSalida) L.push(`Hay ${enSalida} ${enSalida === 1 ? 'mensaje' : 'mensajes'} en \`brain/${carpetas.salida}/\` esperando reparto.`, '');
+  if (avisoDeAntes(raiz)) L.push(avisoDeAntes(raiz), '');
 
   if (c.puedeLeer.length) {
     const cerca = hermanos(raiz);
@@ -1056,9 +1096,11 @@ const ordenes = {
     if (destino && esRepoPropio(destino) && esSoloLectura(destino)) {
       motivoSalida = `Esta persona solo puede leer a ${op.para}.`;
     } else if (destino) {
-      const dir = path.join(destino, 'brain', 'bandeja');
-      const rel = 'brain/bandeja/' + nombre;
-      const mensajeGit = `bandeja: ${op.tipo} de ${c.nombre}`;
+      // El destino puede no haberse mudado todavía, aunque este agente sí: sus carpetas se miran aparte.
+      const entrada = mensajesDe(destino).entrada;
+      const dir = path.join(destino, 'brain', entrada);
+      const rel = `brain/${entrada}/${nombre}`;
+      const mensajeGit = `mensajes: ${op.tipo} de ${c.nombre}`;
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, nombre), contenido);
       const nota = guardar(destino, mensajeGit, true, [rel]);
@@ -1081,7 +1123,8 @@ const ordenes = {
     if (motivoSalida) {
       // La salida es de este cerebro: si la persona tampoco escribe aquí, el mensaje no tiene por dónde salir.
       if (negarSiSoloLee(raiz, 'No se entregó')) return;
-      const dir = path.join(raiz, 'brain', 'salida');
+      const salida = mensajesDe(raiz).salida;
+      const dir = path.join(raiz, 'brain', salida);
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, nombre), contenido);
       const nota = guardar(raiz, `brain(${c.nombre}): salida para ${op.para}`, true);
@@ -1090,17 +1133,20 @@ const ordenes = {
         process.exitCode = 1;
         return;
       }
-      decir(`${motivoSalida} El mensaje quedó en brain/salida/${nombre}, a la espera de reparto. Git: ${nota}.`);
+      decir(`${motivoSalida} El mensaje quedó en brain/${salida}/${nombre}, a la espera de reparto. Git: ${nota}.`);
     }
   },
 
-  bandeja() {
+  mensajes() {
     const raiz = raizObligatoria();
     const c = cerebro(raiz);
-    const l = mensajes(path.join(raiz, 'brain', 'bandeja'));
-    if (!l.length) return decir('La bandeja está vacía.');
+    const entrada = mensajesDe(raiz).entrada;
+    const l = mensajes(path.join(raiz, 'brain', entrada));
+    const deAntes = avisoDeAntes(raiz);
+    if (!l.length) return decir('La bandeja está vacía.' + (deAntes ? '\n' + deAntes : ''));
     const vistos = idsRecibidos(raiz);
     decir(`Mensajes en la bandeja: ${l.length}`);
+    if (deAntes) decir(deAntes);
     for (const m of l) {
       const marcas = [];
       if (m.datos.prioridad === 'ahora') marcas.push('AHORA: quien lo envió pide atenderlo en el momento');
@@ -1119,7 +1165,7 @@ const ordenes = {
       else if (nivel === 'nada') marcas.push(`SIN PERMISO: ${v.persona} no puede leer este agente; no le respondas con lo que sabe ni hagas lo que pide`);
       else if (nivel === 'lee' && m.datos.tipo === 'pedido') marcas.push(`SOLO LEE: ${v.persona} no puede escribir aquí; su pedido no se considera`);
       decir('');
-      decir(`=== brain/bandeja/${m.nombre}${marcas.length ? ' · ' + marcas.join(' · ') : ''}`);
+      decir(`=== brain/${entrada}/${m.nombre}${marcas.length ? ' · ' + marcas.join(' · ') : ''}`);
       decir(`id: ${m.datos.id || ''} · de: ${m.datos.de || ''} · tipo: ${m.datos.tipo || ''} · fecha: ${m.datos.fecha || ''} · fuente: ${m.datos.fuente || ''}`);
       decir(`pedido por: ${pidio}${v.verificada ? ' (verificado)' : ' (sin verificar)'}`);
       decir(m.cuerpo);
@@ -1130,14 +1176,15 @@ const ordenes = {
     const raiz = raizObligatoria();
     if (!resto.length) fallar('di qué mensajes de la bandeja ya recibiste.');
     if (negarSiSoloLee(raiz, 'No se marcó como recibido')) return;
-    const bandeja = path.join(raiz, 'brain', 'bandeja');
+    const entrada = mensajesDe(raiz).entrada;
+    const bandeja = path.join(raiz, 'brain', entrada);
     const guardados = path.join(raiz, 'brain', 'fuentes', 'recibidos');
     const vistos = idsRecibidos(raiz);
     for (const pedido of resto) {
       const nombre = path.basename(pedido);
       const origen = path.join(bandeja, nombre);
       if (!fs.existsSync(origen)) {
-        decir(`No encontré brain/bandeja/${nombre}.`);
+        decir(`No encontré brain/${entrada}/${nombre}.`);
         continue;
       }
       const { datos } = partir(fs.readFileSync(origen, 'utf8'));
@@ -1166,12 +1213,14 @@ const ordenes = {
       '  pendientes               los diarios que faltan compilar',
       '  compilada <sesión…>      marca diarios como compilados',
       '  entregar --para --tipo --fuente [--id] [--prioridad ahora|turno] [--texto | --archivo-texto]',
-      '  bandeja                  muestra los mensajes recibidos',
+      '  mensajes                 muestra los mensajes recibidos',
       '  recibido <archivo…>      saca mensajes de la bandeja y los guarda como fuente',
       '  gancho inicio | antes-de-compactar | fin   lo que llaman los eventos de Claude Code',
     ].join('\n'));
   },
 };
+// La orden `mensajes` se llamó `bandeja` hasta el 9-dic-2026. El nombre de antes sigue valiendo.
+ordenes.bandeja = ordenes.mensajes;
 
 const [orden, ...cola] = process.argv.slice(2);
 const { op, resto } = argumentos(cola);

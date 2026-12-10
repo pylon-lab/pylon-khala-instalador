@@ -4,15 +4,27 @@
 //   node agente.mjs crear <definición.json> [--simular]
 //   node agente.mjs base [--simular]
 //   node agente.mjs paquetes [--simular]
+//   node agente.mjs mudar-mensajes --agentes <carpeta> [--agente <nombre>] [--simular]
+//   node agente.mjs publicar-permisos [--simular]
 //
 // «base» crea las dos piezas de Khala que toda empresa tiene desde el primer día, con su definición de fábrica
 // (carpeta base/ del paquete): primero sistema-gobernanza, con el archivo de permisos inicial, y después
 // area-empresa, el cerebro de toda la empresa, con el directorio de agentes. Salta la que ya existe.
 //
 // «paquetes» pone al día lo que cada agente declara que usa, después de publicar una versión. Hace dos cosas:
-// cambia el nombre del paquete «khala», que desde la 0.2.0 se llama «core», y le agrega a cada agente los
-// módulos que le tocan: los que la empresa publicó y cuya conexión ese agente tiene permiso de usar. Sube
+// cambia el nombre del paquete «khala», que desde la 0.2.0 se llama «core», y le agrega a cada agente las
+// conexiones que le tocan: las que la empresa publicó y ese agente tiene permiso de usar. Sube
 // solo ese archivo e instala lo nuevo. Se corre en el servidor. No toca nada más de cada agente.
+//
+// «mudar-mensajes» les pone a los agentes que ya existen el nombre de ahora de sus dos carpetas de mensajes:
+// `brain/bandeja` pasa a `brain/mensajes-entrada` y `brain/salida` a `brain/mensajes-salida`. Guarda el cambio
+// en cada agente y no lo sube. No necesita khala.json: recibe la carpeta donde están los agentes.
+//
+// «publicar-permisos» copia la sección «conexiones» del archivo de permisos de gobernanza al cerebro de empresa,
+// en datos/permisos-conexiones.yaml, y lo sube. Gobernanza solo baja al servidor y a las computadoras de
+// gerencia; el cerebro de empresa lo lee toda la empresa y solo lo escribe gerencia. De esa copia leen las
+// conexiones, en la computadora de una persona, qué agente puede usar cada una. Se corre en el servidor cada vez
+// que cambia esa sección.
 //
 // La definición dice quién es el agente y quién lo puede usar; sale de la ficha de la empresa. El programa
 // hace la parte mecánica, siempre igual: la carpeta con el formato de la especificación, el repositorio
@@ -28,12 +40,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { instalacion, permisosDeConexion, conexionRepartida } from './comun.mjs';
+import { instalacion, permisosDeConexion, conexionRepartida, seccionDeConexiones, PERMISOS_PUBLICADOS, MENSAJES, MENSAJES_DE_ANTES } from './comun.mjs';
 
 class Falla extends Error {}
 const fallar = (t) => { throw new Falla(t); };
 const [orden, archivo, ...resto] = process.argv.slice(2);
 const simular = process.argv.slice(2).includes('--simular');
+const opcion = (n) => { const a = process.argv.slice(2), i = a.indexOf('--' + n); return i >= 0 && a[i + 1] && !a[i + 1].startsWith('--') ? a[i + 1] : undefined; };
 const BASE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'base');
 const EMPRESA = 'area-empresa';
 const informe = [];
@@ -50,7 +63,9 @@ const CLASES = { area: 'área', mentor: 'mentor', sistema: 'sistema', asistente:
 const lista = (a) => '[' + (a || []).map((x) => (/[*]/.test(x) ? `"${x}"` : x)).join(', ') + ']';
 
 function principal() {
-  const uso = 'uso: agente.mjs crear <definición.json> [--simular]  ·  agente.mjs base [--simular]  ·  agente.mjs paquetes [--simular]';
+  const uso = 'uso: agente.mjs crear <definición.json> [--simular]  ·  agente.mjs base [--simular]  ·  agente.mjs paquetes [--simular]  ·  agente.mjs mudar-mensajes --agentes <carpeta> [--agente <nombre>] [--simular]  ·  agente.mjs publicar-permisos [--simular]';
+  if (orden === 'mudar-mensajes') return mudarMensajes();
+  if (orden === 'publicar-permisos') { const aqui = instalacion(); if (!aqui) fallar('córrelo desde la carpeta de la instalación, la que tiene khala.json.'); return publicarPermisos(aqui); }
   if (orden !== 'base' && orden !== 'paquetes' && (orden !== 'crear' || !archivo || archivo === '--simular')) fallar(uso);
   const inst = instalacion();
   if (!inst) fallar('córrelo desde la carpeta de la instalación, la que tiene khala.json.');
@@ -71,11 +86,11 @@ function principal() {
 // .claude/settings.json: aquí se cambia ese nombre, se sube solo ese archivo y se instala el paquete nuevo.
 function renombrados(inst) {
   const agentes = path.join(inst.raiz, 'agentes'), viejo = `khala@${inst.sistema}`, nuevo = `core@${inst.sistema}`;
-  // Los módulos que la empresa tiene publicados: lo que hay en su carpeta de instalación además del cerebro y el núcleo.
+  // Las conexiones que la empresa tiene publicadas: lo que hay en su carpeta de instalación además del cerebro y el núcleo.
   const publicados = path.join(inst.raiz, 'instalacion', 'paquetes');
-  // Solo los que un agente usa por sí mismo: los que traen un servidor de herramientas. Un módulo que solo corre
+  // Solo las que un agente usa por sí mismo: las que traen un servidor de herramientas. Una conexión que solo corre
   // en el servidor, como un lector que alimenta a un revisor, no se le instala a ningún agente.
-  const modulos = fs.existsSync(publicados) ? fs.readdirSync(publicados).filter((m) => !['brain', 'core'].includes(m) && fs.existsSync(path.join(publicados, m, '.claude-plugin', 'plugin.json')) && fs.existsSync(path.join(publicados, m, '.mcp.json'))).sort() : [];
+  const conexiones = fs.existsSync(publicados) ? fs.readdirSync(publicados).filter((m) => !['brain', 'core'].includes(m) && fs.existsSync(path.join(publicados, m, '.claude-plugin', 'plugin.json')) && fs.existsSync(path.join(publicados, m, '.mcp.json'))).sort() : [];
   // Si la empresa reparte esa conexión por agente, le toca solo a quien tiene permiso; si no la reparte, a todos.
   const leToca = (m, a) => (conexionRepartida(inst, m) ? !!permisosDeConexion(inst, m, a.toLowerCase()) : true);
   const claude = simular ? null : buscarClaude();
@@ -84,8 +99,8 @@ function renombrados(inst) {
     const dir = path.join(agentes, a), archivoAjustes = path.join(dir, '.claude', 'settings.json');
     let s; try { s = JSON.parse(fs.readFileSync(archivoAjustes, 'utf8')); } catch { continue; }
     const tiene = s.enabledPlugins || {}, renombra = viejo in tiene;
-    // Un módulo le toca al agente que ya trae el núcleo y puede usar esa conexión.
-    const faltan = renombra || nuevo in tiene ? modulos.filter((m) => !(`${m}@${inst.sistema}` in tiene) && leToca(m, a)).map((m) => `${m}@${inst.sistema}`) : [];
+    // Una conexión le toca al agente que ya trae el núcleo y tiene permiso de usarla.
+    const faltan = renombra || nuevo in tiene ? conexiones.filter((m) => !(`${m}@${inst.sistema}` in tiene) && leToca(m, a)).map((m) => `${m}@${inst.sistema}`) : [];
     if (!renombra && !faltan.length) continue;
     tocados++;
     const que = [renombra ? `cambiar ${viejo} por ${nuevo}` : '', faltan.length ? `agregar ${faltan.join(' y ')}` : ''].filter(Boolean).join(' y ');
@@ -104,6 +119,113 @@ function renombrados(inst) {
     fallas.length ? informe.push(`  FALTA  ${a}: ` + fallas.join('; ')) : bien(`${a}: ${que}`);
   }
   if (!tocados) bien('ningún agente tiene nada que poner al día');
+}
+
+// Las dos carpetas de mensajes del cerebro cambiaron de nombre el 9-dic-2026. Un agente que ya existe sigue con
+// las de antes hasta que se muda (carpetasDeMensajes, en comun.mjs, mira cuáles tiene cada uno). Aquí se mudan:
+// las dos juntas y en un solo commit por agente, para que ninguna copia lo vea a medias. No sube nada: quien lo
+// corre revisa y sube. Se salta al agente que tiene cambios sin guardar en brain/, porque puede haber alguien
+// trabajando ahí. Al que tiene carpetas de antes junto a las de ahora (le pasa al agente mudado si una computadora
+// con la versión anterior le dejó algo) le junta lo de antes en las de ahora, sin pisar ningún archivo.
+function mudarMensajes() {
+  const carpeta = opcion('agentes'), uno = opcion('agente');
+  if (!carpeta || !fs.existsSync(carpeta)) fallar('falta --agentes con la carpeta donde están los agentes, por ejemplo C:\\<sistema>\\agentes.');
+  const base = path.resolve(carpeta), esAgente = (a) => fs.existsSync(path.join(base, a, 'brain', 'CEREBRO.md'));
+  if (uno && !esAgente(uno)) fallar(`no encuentro al agente ${uno} en ${base}.`);
+  const git = (dir, ...a) => correr('git', a, { cwd: dir });
+  const norma = (p) => fs.realpathSync.native(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const pares = Object.keys(MENSAJES).map((k) => [MENSAJES_DE_ANTES[k], MENSAJES[k]]);
+  // Los mensajes (.md) que hay bajo una carpeta, con su subcarpeta: «no-entregados/x.md».
+  const mdBajo = (d, bajo = '') => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? mdBajo(path.join(d, e.name), bajo + e.name + '/') : e.isFile() && e.name.endsWith('.md') ? [bajo + e.name] : [])).sort() : []);
+  // Borra una carpeta si quedó vacía, empezando por las que tiene dentro.
+  const podar = (d) => { if (!fs.existsSync(d)) return; for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) podar(path.join(d, e.name)); if (!fs.readdirSync(d).length) fs.rmdirSync(d); };
+  const mudados = [];
+  for (const a of uno ? [uno] : fs.readdirSync(base).filter(esAgente).sort()) {
+    const dir = path.join(base, a), en = (rel) => path.join(dir, ...rel.split('/')), hay = (n) => fs.existsSync(en('brain/' + n));
+    const deAntes = pares.filter(([antes]) => hay(antes)), deAhora = pares.filter(([, ahora]) => hay(ahora));
+    if (!deAntes.length) { bien(`${a}: ${deAhora.length ? 'ya tiene los nombres nuevos' : 'no tiene carpetas de mensajes: nacen con el nombre nuevo'}`); continue; }
+    const arriba = git(dir, 'rev-parse', '--show-toplevel');
+    if (!arriba.ok || norma(arriba.salida) !== norma(dir)) { informe.push(`  aviso  ${a}: no es un repositorio propio. No se toca`); continue; }
+    if (git(dir, 'status', '--porcelain', '--', 'brain').salida) { informe.push(`  aviso  ${a}: tiene cambios sin guardar en brain/. No se toca: se muda cuando estén guardados`); continue; }
+    // Qué le toca a cada carpeta: si la de ahora no existe, la de antes pasa entera; si existen las dos, se junta.
+    const que = pares.map(([antes, ahora]) => (!hay(antes) ? (hay(ahora) ? '' : `se crea brain/${ahora}`) : !hay(ahora) ? `brain/${antes} pasa a brain/${ahora}` : `lo que quedó en brain/${antes} se junta en brain/${ahora}`)).filter(Boolean).join(' y ');
+    if (!haria(`${a}: ${que}, y guardarlo sin subir`)) continue;
+    const deshacer = [], sinPisar = [];
+    const enGit = (rel) => !!git(dir, 'ls-files', '--', rel).salida;
+    // Mueve un archivo o una carpeta. Lo que git sigue, con git mv; lo que no, en el disco.
+    const mover = (de, hacia) => {
+      fs.mkdirSync(path.dirname(en(hacia)), { recursive: true });
+      if (enGit(de)) { exigir(git(dir, 'mv', de, hacia), 'no se pudo renombrar ' + de); deshacer.push(() => { fs.mkdirSync(path.dirname(en(de)), { recursive: true }); return git(dir, 'mv', hacia, de); }); }
+      else { fs.renameSync(en(de), en(hacia)); deshacer.push(() => { fs.mkdirSync(path.dirname(en(de)), { recursive: true }); fs.renameSync(en(hacia), en(de)); }); }
+    };
+    try {
+      for (const [antes, ahora] of pares) {
+        const de = 'brain/' + antes, hacia = 'brain/' + ahora, guarda = hacia + '/.gitkeep';
+        if (hay(antes) && !hay(ahora)) mover(de, hacia);
+        else if (hay(antes)) {
+          // Las dos existen: los mensajes de la de antes pasan a la de ahora, con su subcarpeta. Si ya hay uno
+          // con ese nombre, no se pisa: se queda donde está.
+          for (const rel of mdBajo(en(de))) { if (fs.existsSync(en(`${hacia}/${rel}`))) sinPisar.push(`${de}/${rel}`); else mover(`${de}/${rel}`, `${hacia}/${rel}`); }
+          // El .gitkeep de la carpeta de antes ya no hace falta.
+          if (fs.existsSync(en(de + '/.gitkeep'))) {
+            if (enGit(de + '/.gitkeep')) { exigir(git(dir, 'rm', '--quiet', '--', de + '/.gitkeep'), 'no se pudo quitar ' + de + '/.gitkeep'); deshacer.push(() => { fs.mkdirSync(en(de), { recursive: true }); git(dir, 'reset', '--quiet', 'HEAD', '--', de + '/.gitkeep'); return git(dir, 'checkout', '--quiet', '--', de + '/.gitkeep'); }); }
+            else { fs.rmSync(en(de + '/.gitkeep')); deshacer.push(() => { fs.mkdirSync(en(de), { recursive: true }); fs.writeFileSync(en(de + '/.gitkeep'), ''); }); }
+          }
+        } else if (!hay(ahora)) { fs.mkdirSync(en(hacia)); deshacer.push(() => fs.rmSync(en(hacia), { recursive: true, force: true })); }
+        // Como en un agente nuevo, un .gitkeep la conserva en git aunque quede vacía: así toda copia del agente
+        // ve que ya se mudó.
+        if (!fs.existsSync(en(guarda))) { fs.writeFileSync(en(guarda), ''); deshacer.push(() => { git(dir, 'rm', '--quiet', '--cached', '--ignore-unmatch', '--', guarda); fs.rmSync(en(guarda), { force: true }); }); }
+        exigir(git(dir, 'add', '--', guarda), 'no se pudo agregar ' + hacia);
+      }
+      // Puede no haber nada que guardar: la carpeta de antes estaba vacía y git no la seguía.
+      const cambio = !git(dir, 'diff', '--cached', '--quiet', '--', 'brain').ok;
+      if (cambio) exigir(git(dir, 'commit', '--quiet', '-m', 'mensajes: carpetas con el nombre nuevo', '--', 'brain'), 'no se pudo guardar en git');
+      for (const [antes] of pares) podar(en('brain/' + antes));
+      if (cambio) mudados.push(a);
+      bien(`${a}: ${que}. ${cambio ? 'Guardado en git' : 'No hubo nada que guardar'}`);
+      for (const p of sinPisar) informe.push(`  aviso  ${a}: ${p} se quedó donde estaba, porque ya hay un mensaje con ese nombre en la carpeta de ahora. Hay que verlo a mano`);
+    } catch (e) {
+      // Lo hecho hasta ahí se deshace, de atrás hacia adelante, para que el agente no quede a medias.
+      let vuelto = true;
+      for (const paso of deshacer.reverse()) { try { if ((paso() || {}).ok === false) vuelto = false; } catch { vuelto = false; } }
+      informe.push(`  FALTA  ${a}: ${(e && e.message) || e}. ${vuelto ? 'Se dejó como estaba' : 'No se pudo dejar como estaba: revísalo con git status'}`);
+    }
+  }
+  if (mudados.length) informe.push('', `Falta subir: ${mudados.join(', ')}. Este programa no sube: revisa cada uno y súbelo con git push.`);
+}
+
+// El permiso de las conexiones, a la vista de toda la empresa. Lo que manda sigue siendo el archivo de gobernanza:
+// la copia se escribe entera cada vez y nadie la edita a mano. Lleva solo la sección «conexiones»: ni los equipos,
+// ni quién abre cada agente, ni qué equipo recibe cada llave.
+const AVISO_DE_COPIA = `# Qué agente puede usar cada conexión, y para qué. Copia publicada por gobernanza.
+# No se edita aquí: se cambia en sistema-gobernanza/datos/permisos.yaml, con gerencia, y se publica de nuevo con
+# «agente.mjs publicar-permisos». La leen las conexiones en las computadoras que no tienen a gobernanza.
+`;
+function publicarPermisos(inst) {
+  const agentes = path.join(inst.raiz, 'agentes'), origen = path.join(agentes, 'sistema-gobernanza', 'datos', 'permisos.yaml');
+  if (!fs.existsSync(origen)) fallar('no encuentro el archivo de permisos de gobernanza: esto se corre en el servidor.');
+  const empresa = path.join(agentes, EMPRESA);
+  if (!fs.existsSync(path.join(empresa, 'brain', 'CEREBRO.md'))) fallar(`no encuentro a ${EMPRESA}: se crea con «agente.mjs base».`);
+  const seccion = seccionDeConexiones(fs.readFileSync(origen, 'utf8'));
+  const texto = AVISO_DE_COPIA + (seccion || '# La empresa no reparte ninguna conexión por agente: la usa cualquiera, con la llave de quien está delante.\n');
+  const destino = path.join(agentes, ...PERMISOS_PUBLICADOS), rel = PERMISOS_PUBLICADOS.slice(1).join('/');
+  const sinRetornos = (s) => s.split('\r').join('');
+  const subir = () => correr('git', ['pull', '--quiet', '--rebase', '--autostash'], { cwd: empresa }).ok && correr('git', ['push', '--quiet'], { cwd: empresa }).ok;
+  const sinSubir = `  FALTA  quedó guardado en ${EMPRESA} y no se pudo subir: súbelo con git push`;
+  if (fs.existsSync(destino) && sinRetornos(fs.readFileSync(destino, 'utf8')) === sinRetornos(texto)) {
+    // Igual que en gobernanza, pero puede haber quedado guardado sin subir la vez anterior: se sube ahora.
+    const pendiente = correr('git', ['rev-list', '--count', '@{u}..HEAD', '--', rel], { cwd: empresa });
+    if (pendiente.ok && Number(pendiente.salida) > 0 && !simular && !subir()) return informe.push(sinSubir);
+    return bien(`el permiso de las conexiones ya estaba publicado en ${EMPRESA}, igual que en gobernanza`);
+  }
+  const cuantas = seccion.split('\n').filter((l) => /^ {2}[^ #]/.test(l)).length;
+  if (!haria(`publicar en ${EMPRESA}/${rel} el permiso de ${cuantas} conexiones, guardarlo y subirlo`)) return;
+  fs.mkdirSync(path.dirname(destino), { recursive: true });
+  fs.writeFileSync(destino, texto);
+  // Solo ese archivo: lo demás que el cerebro de empresa tenga sin guardar no es de este cambio.
+  exigir(correr('git', ['add', '--', rel], { cwd: empresa }), 'git add');
+  exigir(correr('git', ['commit', '--quiet', '-m', 'Permisos de las conexiones: publicados desde gobernanza', '--', rel], { cwd: empresa }), `no se pudo guardar en ${EMPRESA}`);
+  subir() ? bien(`publicado en ${EMPRESA}/${rel}: el permiso de ${cuantas} conexiones`) : informe.push(sinSubir);
 }
 
 // Crea un agente a partir de su definición. «extra» son archivos de más para su carpeta, por ruta.
@@ -141,7 +263,7 @@ function crear(inst, d, extra = {}) {
     'brain/pruebas/preguntas.md': `# Preguntas de control de ${d.nombre}\n\nUna pregunta por línea, con su respuesta esperada: \`- ¿Pregunta? → Respuesta.\`\n`,
   };
   Object.assign(archivos, extra);
-  for (const v of ['.claude/skills', 'datos', 'brain/bandeja', 'brain/diario', 'brain/salida', 'brain/fuentes/recibidos', 'brain/paginas/decisiones', 'brain/paginas/directrices', 'brain/paginas/entidades', 'brain/paginas/fuentes', 'brain/paginas/guias', 'brain/paginas/temas']) archivos[v + '/.gitkeep'] = '';
+  for (const v of ['.claude/skills', 'datos', 'brain/' + MENSAJES.entrada, 'brain/diario', 'brain/' + MENSAJES.salida, 'brain/fuentes/recibidos', 'brain/paginas/decisiones', 'brain/paginas/directrices', 'brain/paginas/entidades', 'brain/paginas/fuentes', 'brain/paginas/guias', 'brain/paginas/temas']) archivos[v + '/.gitkeep'] = '';
   if (haria(`crear la carpeta ${dir} con ${Object.keys(archivos).length} archivos`)) {
     for (const [rel, texto] of Object.entries(archivos)) { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), texto); }
     bien(`carpeta ${dir}`);
@@ -208,5 +330,5 @@ function crear(inst, d, extra = {}) {
   if (!simular) correr('git', ['checkout', '--', '.claude/settings.json'], { cwd: dir });
 }
 
-try { principal(); console.log(informe.join('\n')); if (!simular && orden !== 'paquetes') console.log('\nFalta, a mano: abrir una sesión en su carpeta para que aparezca en la aplicación.'); }
+try { principal(); console.log(informe.join('\n')); if (!simular && !['paquetes', 'mudar-mensajes', 'publicar-permisos'].includes(orden)) console.log('\nFalta, a mano: abrir una sesión en su carpeta para que aparezca en la aplicación.'); }
 catch (e) { if (informe.length) console.log(informe.join('\n')); console.error('agente: ' + (e instanceof Falla ? e.message : (e && e.message) || e)); process.exitCode = 1; }

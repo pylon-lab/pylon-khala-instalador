@@ -15,7 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { instalacion, nombreLimpio, personaDeGit, abrirLlave, guardarLlave, moduloDe } from './comun.mjs';
+import { instalacion, nombreLimpio, personaDeGit, abrirLlave, guardarLlave, conexionDe } from './comun.mjs';
 
 const fallar = (texto) => { console.error('llave: ' + texto); process.exit(1); };
 const [orden, ...resto] = process.argv.slice(2);
@@ -81,10 +81,10 @@ if (orden === 'pedir') {
   const llave = abrirLlave(archivo);
   if (!llave) fallar('no se pudo abrir ' + archivo + '. Solo lo abre el usuario de Windows que lo guardó, en esta computadora.');
   {
-    // Cada herramienta viene en un módulo, que trae cómo se prueba su llave.
-    const modulo = moduloDe(herramienta);
-    if (!modulo || !fs.existsSync(path.join(modulo, 'probar.mjs'))) fallar(`sé probar las herramientas de un módulo instalado. No encuentro el módulo «${herramienta}».`);
-    const { probar } = await import(pathToFileURL(path.join(modulo, 'probar.mjs')).href);
+    // Cada herramienta viene en una conexión, que trae cómo se prueba su llave.
+    const conexion = conexionDe(herramienta);
+    if (!conexion || !fs.existsSync(path.join(conexion, 'probar.mjs'))) fallar(`sé probar las herramientas de una conexión instalada. No encuentro la conexión «${herramienta}».`);
+    const { probar } = await import(pathToFileURL(path.join(conexion, 'probar.mjs')).href);
     process.exitCode = (await probar({ llave, archivo })) ? 0 : 1;
   }
 } else {

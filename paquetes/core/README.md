@@ -18,7 +18,7 @@ flowchart LR
 | `programa/conexion.mjs` | Arranca un servidor con la llave de la persona. Si no tiene llave, no entra |
 | `programa/mcp-servidor.mjs` | Lo mínimo para que un programa sea un servidor de herramientas |
 | `programa/llave.mjs` | Lleva una llave del servidor central a otra computadora dentro de un sobre cifrado |
-| `programa/comun.mjs` | Lo que comparten: dónde está la instalación, quién está delante, cifrar y descifrar, qué puede hacer cada agente con cada conexión, y dónde está un módulo instalado |
+| `programa/comun.mjs` | Lo que comparten: dónde está la instalación, quién está delante, cifrar y descifrar, qué puede hacer cada agente con cada conexión, y dónde está una conexión instalada |
 
 ## Qué necesita en la computadora
 
@@ -79,6 +79,31 @@ permitido se le niega y sigue; lo negado queda en el informe de la corrida.
 Desde la versión 0.1.12, si el método de gobernanza lo enciende, el motor despierta también a quien
 tenga un mensaje esperando en su bandeja.
 
+Los mensajes que un agente tiene esperando están en `brain/mensajes-entrada/`, y los suyos por repartir, en
+`brain/mensajes-salida/`. Hasta el 9-dic-2026 esas carpetas se llamaron `brain/bandeja/` y `brain/salida/`, y
+un agente que ya existía las conserva así hasta que se muda. El motor, el cartero y el panel miran cuáles
+tiene cada agente, con `carpetasDeMensajes` de `comun.mjs`: el cartero reparte igual de un agente con los
+nombres de antes a uno con los de ahora, y al revés. El paquete `brain` tiene la misma regla. Un agente nuevo
+nace con los nombres de ahora. Los que ya existen se mudan así:
+
+```text
+node programa/agente.mjs mudar-mensajes --agentes C:\<sistema>\agentes --simular   dice qué haría
+node programa/agente.mjs mudar-mensajes --agentes C:\<sistema>\agentes             los muda a todos
+node programa/agente.mjs mudar-mensajes --agentes C:\<sistema>\agentes --agente area-pmo   solo a uno
+```
+
+Renombra las dos carpetas juntas, con `git mv`, y guarda un commit en cada agente: «mensajes: carpetas con el
+nombre nuevo». No sube: al final dice a cuáles les falta subir. Se salta al agente que tiene cambios sin guardar
+en `brain/` y al que no es un repositorio propio.
+
+En un agente ya mudado mandan las carpetas de ahora. Si una computadora con la versión anterior del paquete le
+deja un mensaje en `brain/salida/` o en `brain/bandeja/`, ahí no lo vería nadie: el cartero lo recoge en su
+siguiente pasada, antes de repartir. Lo pasa a la carpeta de ahora con su mismo nombre, guarda un commit
+«mensajes: recogidos de la carpeta de antes» y lo dice en su salida. No pisa: si ya hay un mensaje con ese
+nombre, lo deja donde está y lo cuenta como falla, para que lo vea una persona. Solo recoge lo que ya está
+guardado en git. `mudar-mensajes` hace lo mismo cuando encuentra las dos: junta lo de antes en las de ahora y
+borra la carpeta de antes si queda vacía. Mientras tanto, el cerebro lo avisa al abrir.
+
 Desde la versión 0.1.13 el motor avisa por Slack de las fallas, los topes, las rutinas por aprobar y las
 corridas, si el método dice a dónde. `motor.mjs avisar-prueba` manda un aviso de prueba.
 
@@ -101,12 +126,12 @@ node panel.mjs marcar persona <correo> <estado> --nota "…"
 - Lo único que escribe es `marcar`: lo que una persona da por bueno, en
   `sistema-gobernanza/datos/avance.json`.
 
-## Lo que viene en módulos
+## Lo que viene en las conexiones
 
 Notion, Slack, WhatsApp, FasiaCRM y Zoho no están en este paquete: cada conexión es un paquete aparte, que va
-solo a la empresa que la pide. La única conexión que Khala exige es GitHub. Cómo se hace uno y cómo llega a una empresa está en el `README.md` de la carpeta
-`modulos/` del taller. El motor avisa por el canal que traiga un módulo y vigila lo que cada módulo le pida;
-no conoce a ninguno por su nombre.
+solo a la empresa que la pide. La única conexión que Khala exige es GitHub. Cómo se hace una y cómo llega a una empresa está en el `README.md` de la carpeta
+`conexiones/` del taller. El motor avisa por el canal que traiga una conexión y vigila lo que cada conexión le pida;
+no conoce a ninguna por su nombre.
 
 ## Lo que se probó
 

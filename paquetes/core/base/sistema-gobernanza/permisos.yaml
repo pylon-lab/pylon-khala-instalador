@@ -11,3 +11,18 @@ accesos:
   "area-empresa":  { escribe: [gerencia], lee: [todos] }
   "sistema-*":     { escribe: [gerencia] }
   "*":             { administra: [gerencia] }
+
+# Qué puede hacer cada agente con cada conexión: el segundo de los tres candados. Una conexión que no aparece
+# aquí la usa cualquier agente, con la llave de quien está delante. Si aparece, el agente que no figura no la
+# usa. El nombre del agente admite un comodín al final: "marca-*", o "*" para todos.
+# Este archivo solo baja al servidor y a las computadoras de gerencia. Cuando esta sección cambia y se guarda, el
+# motor la publica solo en el cerebro de empresa, que lee toda la empresa. A mano: «agente.mjs publicar-permisos».
+# conexiones:
+#   slack:
+#     "*": [leer]
+#     area-pmo: [usar]
+
+# Qué equipo recibe la llave de cada conexión. No es un candado más: sirve para saber qué llaves llevar a cada
+# computadora y para dar de baja a una persona.
+# llaves:
+#   slack: [todos]

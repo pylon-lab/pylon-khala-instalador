@@ -58,9 +58,21 @@ Se llama con `node programa/brain.mjs <orden>`, desde la carpeta de un agente.
 | `salud` | Revisa encabezados, enlaces, fuentes, tamaños, fechas vencidas y secretos |
 | `pendientes` | Lista los diarios que faltan compilar |
 | `compilada` | Marca diarios como compilados |
-| `entregar` | Deja un mensaje en la bandeja de otro agente, o en `brain/salida/` si ese agente no está en la computadora |
-| `bandeja` | Muestra los mensajes recibidos y marca los repetidos y los no autorizados |
+| `entregar` | Deja un mensaje en la bandeja de otro agente (`brain/mensajes-entrada/`), o en `brain/mensajes-salida/` de este si ese agente no está en la computadora |
+| `mensajes` | Muestra los mensajes recibidos y marca los repetidos y los no autorizados. Hasta el 9-dic-2026 se llamó `bandeja`, que sigue valiendo |
 | `recibido` | Saca un mensaje de la bandeja y lo guarda en `brain/fuentes/recibidos/` |
+
+Las dos carpetas de mensajes del cerebro son `brain/mensajes-entrada/`, la bandeja, con los mensajes que le
+dejaron al agente, y `brain/mensajes-salida/`, con los suyos por repartir. Hasta el 9-dic-2026 se llamaron
+`brain/bandeja/` y `brain/salida/`. Un agente que ya existía las conserva con ese nombre hasta que se muda,
+y el programa mira cuáles tiene cada agente: si tiene alguna de las de ahora, usa las de ahora; si no, y tiene
+alguna de las de antes, las de antes; si no tiene ninguna, le nacen con el nombre de ahora. La regla está en
+`carpetasDeMensajes`, y el núcleo tiene la misma en su `comun.mjs`. La mudanza la hace el núcleo, con
+`agente.mjs mudar-mensajes`.
+
+Si en un agente ya mudado queda algún mensaje en una carpeta de antes, porque lo dejó una computadora con la
+versión anterior del paquete, el cerebro no lo mueve: lo cuenta y lo dice al abrir y en la orden `mensajes`
+(«Hay 1 mensaje en la carpeta de antes; el cartero lo recoge en su próxima pasada»). Lo recoge el cartero.
 
 ## Qué necesita cada computadora
 

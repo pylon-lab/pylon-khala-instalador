@@ -9,18 +9,18 @@
 //   2. Cuando a una rutina le toca despertar, el motor deja su instrucción en el buzón de esa sesión.
 //   3. Cuando la sesión termina de responder, el paquete anota aquí lo que respondió, y el motor lo recoge.
 //
-// Todo queda en <instalación>/motor/sesiones/<agente>/, fuera de los repositorios. La clave del buzón se
+// Todo queda en <instalación>/datos-motor/sesiones/<agente>/, fuera de los repositorios. La clave del buzón se
 // guarda cifrada, como las llaves. Solo corre en el servidor.
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { abrirLlave, guardarLlave } from './comun.mjs';
+import { abrirLlave, guardarLlave, datosDelMotor } from './comun.mjs';
 
 const leer = (f, si) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return si; } };
 const escribir = (f, j) => { fs.mkdirSync(path.dirname(f), { recursive: true }); const t = f + '.' + process.pid + '.tmp'; fs.writeFileSync(t, JSON.stringify(j, null, 2) + '\n'); try { fs.renameSync(t, f); } catch { fs.writeFileSync(f, JSON.stringify(j, null, 2) + '\n'); fs.rmSync(t, { force: true }); } };
 const ID = /^[0-9a-f-]{8,64}$/i;
 
-export const carpeta = (raiz, agente) => path.join(raiz, 'motor', 'sesiones', agente);
+export const carpeta = (raiz, agente) => path.join(datosDelMotor(raiz), 'sesiones', agente);
 const de = (raiz, agente, sesion, que) => path.join(carpeta(raiz, agente), `${sesion}.${que}`);
 
 // El agente de una carpeta: el nombre de la carpeta, si está dentro de <instalación>/agentes. Si no, nada.
@@ -34,7 +34,7 @@ export function registrar(inst, { agente, sesion, buzon, clave, origen, titulo, 
   if (!ID.test(sesion || '') || !buzon || !clave) return false;
   guardarLlave(de(inst.raiz, agente, sesion, 'llave'), clave);
   escribir(de(inst.raiz, agente, sesion, 'json'), { sesion, agente, buzon, cuando: new Date().toISOString(), origen: origen || '', titulo: titulo || '', aplicacion: aplicacion || '' });
-  fs.rmSync(path.join(inst.raiz, 'motor', 'sesiones', 'por-abrir', agente + '.json'), { force: true });
+  fs.rmSync(path.join(porAbrir(inst.raiz), agente + '.json'), { force: true });
   return true;
 }
 
@@ -43,7 +43,7 @@ export function registrar(inst, { agente, sesion, buzon, clave, origen, titulo, 
 // otra sesión abierta, mandándole un mensaje. Por eso el motor deja anotado aquí a quién necesita despierto y le
 // toca el timbre a gobernanza, que es quien abre sesiones. Gobernanza lee esta lista con su propio programa, y
 // el identificador de la sesión lo saca de su propio archivo `datos/sesiones.json`, nunca del mensaje del motor.
-const porAbrir = (raiz) => path.join(raiz, 'motor', 'sesiones', 'por-abrir');
+const porAbrir = (raiz) => path.join(datosDelMotor(raiz), 'sesiones', 'por-abrir');
 export const pedirApertura = (raiz, agente) => escribir(path.join(porAbrir(raiz), agente + '.json'), { agente, cuando: new Date().toISOString() });
 export const quitarApertura = (raiz, agente) => fs.rmSync(path.join(porAbrir(raiz), agente + '.json'), { force: true });
 // Los pedidos de los últimos diez minutos, con la sesión principal que gobernanza tiene anotada para cada agente.

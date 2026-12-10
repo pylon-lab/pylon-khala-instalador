@@ -64,9 +64,13 @@ El programa elige el camino:
 | Situación | Qué hace |
 | --- | --- |
 | El otro agente está en esta computadora y la persona puede escribir en él | Deja el mensaje en su bandeja y lo sube |
-| El otro agente está en esta computadora, pero la persona solo puede leerlo | Lo deja en `brain/salida/` de este agente y lo sube. Queda a la espera de reparto |
-| El otro agente no está en esta computadora | Igual: va a `brain/salida/` y queda a la espera de reparto |
+| El otro agente está en esta computadora, pero la persona solo puede leerlo | Lo deja en la carpeta de salida de este agente, `brain/mensajes-salida/`, y lo sube. Queda a la espera de reparto |
+| El otro agente no está en esta computadora | Igual: va a `brain/mensajes-salida/` y queda a la espera de reparto |
 | El otro agente no acepta mensajes de este | No entrega, y lo dice. Su lista `recibe_de` no incluye a este agente |
+
+El programa dice en qué carpeta quedó el mensaje: no hace falta ir a buscarlo. Las dos carpetas de mensajes
+son `brain/mensajes-entrada/`, la bandeja, y `brain/mensajes-salida/`; en un agente que no se ha mudado
+todavía se llaman `bandeja` y `salida`.
 
 «A la espera de reparto» quiere decir que el cartero del servidor lo pasa a la bandeja del otro agente
 en su siguiente pasada. Díselo así a la persona: el mensaje ya salió, pero todavía no llegó.

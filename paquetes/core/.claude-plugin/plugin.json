@@ -1,7 +1,7 @@
 {
   "name": "core",
-  "version": "0.2.0",
-  "description": "El núcleo de Pylon Khala, junto al cerebro: quién puede usar cada agente y con qué llave, los mensajes entre agentes, las rutinas (lo que un agente hace solo, con el motor del servidor), el traslado seguro de llaves entre computadoras, el panel y el instalador. No trae ninguna conexión a una herramienta: cada una viene en su módulo.",
+  "version": "0.3.0",
+  "description": "El núcleo de Pylon Khala, junto al cerebro: quién puede usar cada agente y con qué llave, los mensajes entre agentes, las rutinas (lo que un agente hace solo, con el motor del servidor), el traslado seguro de llaves entre computadoras, el panel y el instalador. No trae ninguna conexión a una herramienta: cada una viene en su paquete aparte.",
   "author": {
     "name": "Pylon"
   }

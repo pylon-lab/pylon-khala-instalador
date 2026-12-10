@@ -38,8 +38,11 @@ pidió, el programa lo verifica y te dice qué puede esa persona en este agente.
 1. **Mira la bandeja.**
 
    ```bash
-   BRAIN bandeja
+   BRAIN mensajes
    ```
+
+   No abras la carpeta a mano: el programa sabe cuál es y comprueba quién pidió cada mensaje. La bandeja es
+   `brain/mensajes-entrada/`; en un agente que no se ha mudado todavía se llama `brain/bandeja/`.
 
 2. **Revisa las marcas del programa.**
    - `REPETIDO`: ya se recibió antes. No lo proceses. Pasa directo al paso 5 para sacarlo.

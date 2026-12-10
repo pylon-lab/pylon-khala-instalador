@@ -13,8 +13,9 @@
 //
 // Corre desde la carpeta de la instalación, la que tiene khala.json, o con --instalacion <carpeta>.
 // Las rutinas están en `rutinas/` de cada agente; el método y las aprobaciones, en
-// `sistema-gobernanza/datos/rutinas.json`. Lo que el motor anota queda en `<instalación>/motor/`, que no
-// es un repositorio: el estado, la bitácora de cada día y el informe de cada corrida.
+// `sistema-gobernanza/datos/rutinas.json`. Lo que el motor anota queda en `<instalación>/datos-motor/`, que
+// no es un repositorio: el estado, la bitácora de cada día y el informe de cada corrida. Una instalación
+// anterior al 9-dic-2026 lo tiene en `<instalación>/motor/` y lo sigue usando ahí hasta que se mude.
 //
 // En cada pasada, por cada rutina activa a la que le toca:
 //   1. Si su agente está ocupado, espera a la siguiente pasada. Nunca corren dos a la vez en un agente.
@@ -34,7 +35,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { instalacion, abrirLlave, moduloDe, modulosJunto } from './comun.mjs';
+import { instalacion, abrirLlave, conexionDe, conexionesJunto, datosDelMotor, carpetasDeMensajes, seccionDeConexiones, PERMISOS_PUBLICADOS } from './comun.mjs';
 import { leerMetodo, leerRutinas, ordenDelRevisor, revisores, tocaCual, proxima, cuandoEnPalabras, duracion, dia, hora } from './rutinas-comun.mjs';
 import { sesionesDe, dejar, olvidar, anotarPedido, quitarPedido, leerFin, pedirApertura, quitarApertura, sesionConocida } from './sesiones.mjs';
 
@@ -46,7 +47,7 @@ const fallar = (t) => { console.error('motor: ' + t); process.exit(1); };
 let inst;
 try { inst = instalacion(opcion('instalacion') || process.cwd()); } catch (e) { fallar(e.message); }
 if (!inst) fallar('córrelo desde la carpeta de la instalación, la que tiene khala.json, o con --instalacion.');
-const AGENTES = path.join(inst.raiz, 'agentes'), MOTOR = path.join(inst.raiz, 'motor');
+const AGENTES = path.join(inst.raiz, 'agentes'), MOTOR = datosDelMotor(inst);
 const en = (...p) => path.join(MOTOR, ...p);
 fs.mkdirSync(en('candados'), { recursive: true });
 
@@ -73,7 +74,7 @@ function anotarSiCambia(e, clave, que, detalle) { const cambia = e.ultimo !== qu
 // ---- avisos entre rutinas: «lo mío ya está listo» ----
 // Una rutina avisa algo al terminar bien («avisa» en la rutina) o cuando su revisor escribe «AVISA: nombre».
 // Otra rutina puede esperar esos avisos a una hora fija, hasta su hora tope. Valen por el día y quedan en
-// <instalación>/motor/avisos/<día>.json, fuera de los repositorios. No son los avisos a personas de más abajo.
+// <instalación>/datos-motor/avisos/<día>.json, fuera de los repositorios. No son los avisos a personas de más abajo.
 const avisosDeHoy = () => leer(en('avisos', dia(reloj()) + '.json'), {});
 function publicar(agente, nombre, clave) {
   const f = en('avisos', dia(reloj()) + '.json'), hoy = leer(f, {}), k = `${agente}/${nombre}`;
@@ -84,19 +85,23 @@ function publicar(agente, nombre, clave) {
 }
 const avisosDelRevisor = (texto) => [...String(texto || '').matchAll(/^\s*AVISA:\s*([a-z0-9][a-z0-9-]*)\s*$/gim)].map((m) => m[1].toLowerCase());
 
+// La bandeja de un agente es la carpeta de su cerebro con los mensajes que le dejaron: `mensajes-entrada`, o
+// `bandeja` en el que no se ha mudado todavía. Se mira en cada agente, cada vez.
+const dirBandeja = (agente) => path.join(AGENTES, agente, 'brain', carpetasDeMensajes(path.join(AGENTES, agente, 'brain')).entrada);
+
 // ---- turnos: el agente que recibe su bandeja en una rutina suya ----
 let turnos = new Map(); // agente → nombre de la rutina que es su turno
 const calcularTurnos = (rutinas) => new Map(rutinas.filter((x) => x.situacion === 'activa' && x.rutina.recoge_bandeja && x.rutina.despierta).map((x) => [x.agente, x.rutina.nombre]));
 // Un mensaje marcado «prioridad: ahora» en su cabecera no espera el turno de nadie.
 function esAhora(agente, archivo) {
-  try { const t = fs.readFileSync(path.join(AGENTES, agente, 'brain', 'bandeja', archivo), 'utf8'), m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(t); return !!m && /^prioridad:\s*ahora\s*$/m.test(m[1]); } catch { return false; }
+  try { const t = fs.readFileSync(path.join(dirBandeja(agente), archivo), 'utf8'), m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(t); return !!m && /^prioridad:\s*ahora\s*$/m.test(m[1]); } catch { return false; }
 }
 
 // ---- avisos: lo que una persona tiene que saber sin venir a mirar ----
 // El método de gobernanza dice a dónde y de qué se avisa:
 //   "avisos": { "slack": { "conversacion": "C0123… o #canal", "firma": "sistema" }, "cuando": ["fallas", "topes", "aprobaciones", "corridas"] }
-// La primera clave es el canal, que es el nombre de un módulo: «slack» es el módulo slack. El motor no conoce
-// ningún canal por su nombre: el programa avisos.mjs del módulo le da forma al aviso y lo envía.
+// La primera clave es el canal, que es el nombre de una conexión: «slack» es la conexión slack. El motor no conoce
+// ningún canal por su nombre: el programa avisos.mjs de la conexión le da forma al aviso y lo envía.
 // «fallas»: una corrida falló, el motor detuvo una rutina, un revisor da error o una bandeja quedó atascada.
 // «topes»: un agente llegó a su tope del día. «aprobaciones»: una rutina espera aprobación o está mal escrita.
 // «corridas»: una rutina terminó bien. El aviso dice qué pasó y por qué despertó, nunca lo que el agente respondió:
@@ -105,24 +110,24 @@ let avisos = null;
 const enviando = new Set();
 const canalDe = (a) => { const n = a && Object.keys(a).find((k) => k !== 'cuando' && a[k] && a[k].conversacion); return n ? { clave: n, conf: a[n] } : null; };
 const nombreCanal = (a) => { const c = canalDe(a); return c ? c.clave.charAt(0).toUpperCase() + c.clave.slice(1) : ''; };
-const modulosDeCanal = new Map();
+const conexionesDeCanal = new Map();
 async function abrirCanal(a) {
   const c = canalDe(a);
   if (!c) return null;
-  if (!modulosDeCanal.has(c.clave)) {
-    const dir = moduloDe(c.clave);
+  if (!conexionesDeCanal.has(c.clave)) {
+    const dir = conexionDe(c.clave);
     let m = null;
     if (dir && fs.existsSync(path.join(dir, 'avisos.mjs'))) try { m = await import(pathToFileURL(path.join(dir, 'avisos.mjs')).href); } catch { m = null; }
-    modulosDeCanal.set(c.clave, m);
+    conexionesDeCanal.set(c.clave, m);
   }
-  const modulo = modulosDeCanal.get(c.clave);
-  return { ...c, modulo, nombre: (modulo && modulo.nombre) || nombreCanal(a), falta: modulo ? '' : `no está instalado el módulo «${c.clave}», que es por donde el método dice que se avisa` };
+  const conexion = conexionesDeCanal.get(c.clave);
+  return { ...c, conexion, nombre: (conexion && conexion.nombre) || nombreCanal(a), falta: conexion ? '' : `no está instalada la conexión «${c.clave}», que es por donde el método dice que se avisa` };
 }
 function avisar(tipo, titulo, detalle = '') {
   if (!canalDe(avisos) || !(avisos.cuando || []).includes(tipo)) return;
   const p = (async () => {
     const c = await abrirCanal(avisos);
-    const mal = c.falta || (await c.modulo.enviar({ inst, conf: c.conf, mensaje: c.modulo.aviso({ tipo, titulo, detalle, sistema: inst.sistema, hora: hora(reloj()) }) })).mal;
+    const mal = c.falta || (await c.conexion.enviar({ inst, conf: c.conf, mensaje: c.conexion.aviso({ tipo, titulo, detalle, sistema: inst.sistema, hora: hora(reloj()) }) })).mal;
     const m = (estado.motor = estado.motor || {});
     if (mal && m.aviso_mal !== mal) anotar('motor', `no se pudo avisar por ${c.nombre}`, mal);
     m.aviso_mal = mal || '';
@@ -213,7 +218,7 @@ function permisos(t, metodo) {
   // Las herramientas de un paquete llevan su nombre: las de «khala» eran «mcp__plugin_khala_notion__…» y ahora
   // son «mcp__plugin_core_notion__…». Una regla escrita con el nombre anterior vale también para el nuevo, al
   // permitir y al negar: así una rutina aprobada sigue corriendo y lo que estaba negado sigue negado.
-  // Las conexiones que salieron del núcleo a un módulo llevan ahora el nombre de su módulo: «mcp__plugin_zoho_zoho__…».
+  // Las conexiones que salieron del núcleo a un paquete aparte llevan ahora el nombre de ese paquete: «mcp__plugin_zoho_zoho__…».
   const nombreNuevo = (r) => String(r).replace(/mcp__plugin_khala_([a-z0-9]+)__/g, 'mcp__plugin_$1_$1__');
   const conNombreNuevo = (reglas) => (reglas || []).flatMap((r) => (String(r).includes('mcp__plugin_khala_') ? [r, nombreNuevo(r)] : [r]));
   for (const regla of conNombreNuevo([...metodo.permisos.permite, ...(t.permite || [])])) {
@@ -311,7 +316,7 @@ async function despertar(t, metodo) {
   return { ok: r.codigo === 0 && !(j && j.is_error), texto, costo: j && j.total_cost_usd, sesion: j && j.session_id, modelo, negado, faltan: p.faltan };
 }
 
-const bandeja = (agente) => { const d = path.join(AGENTES, agente, 'brain', 'bandeja'); return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.md')) : []; };
+const bandeja = (agente) => { const d = dirBandeja(agente); return fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.md')) : []; };
 const fotoDeBandejas = () => Object.fromEntries(fs.readdirSync(AGENTES).map((a) => [a, bandeja(a)]));
 
 async function atender(t, metodo) {
@@ -348,7 +353,7 @@ async function atender(t, metodo) {
     if (!c) mal = 'el método no dice a dónde avisar';
     else if (!cuerpo) mal = 'el agente no respondió nada';
     else if (c.falta) mal = c.falta;
-    else ({ mal, como } = await c.modulo.enviar({ inst, conf: c.conf, mensaje: c.modulo.informe({ texto: cuerpo, sistema: inst.sistema, agente: t.agente, rutina, datos, hora: hora(reloj()) }), plano: `${inst.sistema} · ${t.agente} · ${rutina}\n${cuerpo.length > 3800 ? cuerpo.slice(0, 3800) + '…\n(El informe completo está en el servidor.)' : cuerpo}` }));
+    else ({ mal, como } = await c.conexion.enviar({ inst, conf: c.conf, mensaje: c.conexion.informe({ texto: cuerpo, sistema: inst.sistema, agente: t.agente, rutina, datos, hora: hora(reloj()) }), plano: `${inst.sistema} · ${t.agente} · ${rutina}\n${cuerpo.length > 3800 ? cuerpo.slice(0, 3800) + '…\n(El informe completo está en el servidor.)' : cuerpo}` }));
     anotar(t.clave, mal ? 'no se pudo entregar el informe a gerencia' : 'entregó su informe a gerencia', mal || como);
   }
   // Los que siguen: los que la rutina nombra y los que recibieron un mensaje durante la corrida.
@@ -386,7 +391,7 @@ function revisarBandejas(ahora, hoy, metodo) {
   for (const a of fs.readdirSync(AGENTES).sort()) {
     const todos = bandeja(a).sort(), e = (eb.agentes[a] = eb.agentes[a] || {}), turno = turnos.get(a);
     // Con turno, solo despierta por lo marcado «ahora» o por lo que ya lleva demasiado sin turno.
-    const esperan = todos.filter((f) => { const edad = ahora.getTime() - fs.statSync(path.join(AGENTES, a, 'brain', 'bandeja', f)).mtimeMs; return edad >= duracion(b.espera) && (!turno || edad >= duracion(b.sin_turno) || esAhora(a, f)); });
+    const esperan = todos.filter((f) => { const edad = ahora.getTime() - fs.statSync(path.join(dirBandeja(a), f)).mtimeMs; return edad >= duracion(b.espera) && (!turno || edad >= duracion(b.sin_turno) || esAhora(a, f)); });
     if (!esperan.length) { if (!todos.length) Object.assign(e, { visto: '', aviso: '' }); continue; }
     if (e.dia !== hoy) Object.assign(e, { dia: hoy, hoy: 0 });
     const senal = marca(esperan.join('|')), clave = `${a}/bandeja`;
@@ -441,21 +446,21 @@ function repartir(ahora, metodo) {
   repartiendo = p; enMarcha.add(p);
 }
 
-// ---- lo que vigila cada módulo ----
-// Un módulo puede traer un programa vigilar.mjs: el motor lo llama en cada pasada para que mire lo suyo y
-// avise si hace falta, y le pide una línea para la tabla. El motor no sabe qué vigila cada uno.
+// ---- lo que vigila cada conexión ----
+// Una conexión puede traer un programa vigilar.mjs: el motor lo llama en cada pasada para que mire lo suyo y
+// avise si hace falta, y le pide una línea para la tabla. El motor no sabe qué vigila cada una.
 let vigias = null;
 async function cargarVigias() {
   if (vigias) return vigias;
   vigias = [];
-  for (const nombre of modulosJunto()) {
-    const archivo = path.join(moduloDe(nombre) || '', 'vigilar.mjs');
+  for (const nombre of conexionesJunto()) {
+    const archivo = path.join(conexionDe(nombre) || '', 'vigilar.mjs');
     if (!fs.existsSync(archivo)) continue;
-    try { vigias.push({ nombre, ...(await import(pathToFileURL(archivo).href)) }); } catch (e) { anotar('motor', `no se pudo cargar lo que vigila el módulo ${nombre}`, e.message); }
+    try { vigias.push({ nombre, ...(await import(pathToFileURL(archivo).href)) }); } catch (e) { anotar('motor', `no se pudo cargar lo que vigila la conexión ${nombre}`, e.message); }
   }
   return vigias;
 }
-async function vigilarModulos(ahora) {
+async function vigilarConexiones(ahora) {
   for (const v of await cargarVigias()) {
     try { if (v.vigilar) v.vigilar({ inst, ahora, leer, anotar, avisar, guardado: (estado[v.nombre] = estado[v.nombre] || {}) }); } catch (e) { anotar(v.nombre, 'falló su vigilancia', e.message); }
   }
@@ -495,6 +500,57 @@ async function ahora() {
   console.log('Terminó. El informe está en ' + en('corridas', dia(reloj())));
 }
 
+// ---- el permiso de las conexiones, publicado solo ----
+// Gobernanza decide qué agente usa cada conexión y lo escribe en su archivo de permisos, que solo llega al
+// servidor y a gerencia. Las demás computadoras leen la copia publicada en el cerebro de empresa. El motor la
+// mantiene al día: cuando esa sección cambia y gobernanza ya la guardó, corre «agente.mjs publicar-permisos».
+// Si no puede, lo anota, avisa una vez y vuelve a intentar a los diez minutos. Con el motor quieto no publica:
+// queda la orden a mano. Una empresa que nunca repartió una conexión no recibe ningún archivo.
+function publicarPermisos(ahora) {
+  const dirG = path.join(AGENTES, 'sistema-gobernanza'), archivo = path.join(dirG, 'datos', 'permisos.yaml'), copia = path.join(AGENTES, ...PERMISOS_PUBLICADOS);
+  if (!fs.existsSync(archivo) || !fs.existsSync(path.join(AGENTES, PERMISOS_PUBLICADOS[0], 'brain', 'CEREBRO.md'))) return;
+  const m = estado.motor, seccion = seccionDeConexiones(fs.readFileSync(archivo, 'utf8')), vista = marca(seccion);
+  if (m.permisos === vista && fs.existsSync(copia)) return;
+  if (!seccion && !fs.existsSync(copia)) { m.permisos = vista; return; }
+  if (m.permisos_intentada === vista && ahora.getTime() - (m.permisos_intento || 0) < 10 * 60000) return;
+  if (ocupado(PERMISOS_PUBLICADOS[0])) return;
+  const sinGuardar = spawnSync('git', ['status', '--porcelain', '--', 'datos/permisos.yaml'], { cwd: dirG, encoding: 'utf8', windowsHide: true });
+  if (sinGuardar.status === 0 && sinGuardar.stdout.trim()) {
+    if (m.permisos_espera !== vista) anotar('motor', 'el permiso de las conexiones cambió y gobernanza no lo ha guardado: se publica cuando lo guarde');
+    m.permisos_espera = vista;
+    return;
+  }
+  Object.assign(m, { permisos_intento: ahora.getTime(), permisos_intentada: vista, permisos_espera: '' });
+  const r = spawnSync(process.execPath, [path.join(AQUI, 'agente.mjs'), 'publicar-permisos'], { cwd: inst.raiz, encoding: 'utf8', windowsHide: true, timeout: 120000, env: { ...process.env, CLAUDE_PROJECT_DIR: '', KHALA_AGENTE: '' } });
+  const salida = ((r.stdout || '') + '\n' + (r.stderr || '')).trim();
+  if (r.status === 0 && !/FALTA/.test(salida)) {
+    if (!/ya estaba publicado/.test(salida)) anotar('motor', 'publicó el permiso de las conexiones en el cerebro de empresa');
+    Object.assign(m, { permisos: vista, permisos_fallo: '' });
+    return;
+  }
+  anotar('motor', 'no pudo publicar el permiso de las conexiones', salida);
+  if (m.permisos_fallo !== vista) avisar('fallas', 'El motor no pudo publicar el permiso de las conexiones en el cerebro de empresa.', salida + '\n\nMientras tanto, las computadoras de las personas siguen con el permiso anterior. El motor vuelve a intentar cada diez minutos.');
+  m.permisos_fallo = vista;
+}
+
+// ---- la versión de Khala del servidor, al día sola ----
+// Una vez al día el motor mira si la empresa aprobó una versión de Khala distinta de la que usa el servidor y,
+// si es así, la baja y hace que Claude la use: «actualizar.mjs al-dia». Solo en una instalación con la forma
+// nueva, donde la versión aprobada está escrita en khala\instalacion; en las demás no hace nada. El motor mismo
+// sigue con la versión con que arrancó hasta que lo reinicien: lo anota y avisa.
+const ACTUALIZAR = process.env.KHALA_ACTUALIZAR || path.join(AQUI, 'actualizar.mjs');
+function revisarVersion(ahora) {
+  const m = estado.motor;
+  if (path.basename(path.dirname(inst.archivo)) !== 'instalacion' || path.basename(path.dirname(path.dirname(inst.archivo))) !== 'khala') return;
+  if (ahora.getTime() - (m.version_revisada || 0) < 24 * 3600000) return;
+  m.version_revisada = ahora.getTime();
+  const r = spawnSync(process.execPath, [ACTUALIZAR, 'al-dia', '--instalacion', inst.raiz], { encoding: 'utf8', windowsHide: true, timeout: 30 * 60000, env: { ...process.env, CLAUDE_PROJECT_DIR: '', KHALA_AGENTE: '' } });
+  const salida = ((r.stdout || '') + '\n' + (r.stderr || '')).trim(), nueva = (salida.match(/esta computadora usa Khala (\d+\.\d+\.\d+)/) || [])[1];
+  if (r.status !== 0) { anotar('motor', 'no pudo poner al día la versión de Khala', salida); if (m.version_fallo !== salida) avisar('fallas', 'El motor no pudo poner al día la versión de Khala del servidor.', salida + '\n\nVuelve a intentar mañana, o a mano: actualizar.mjs al-dia'); m.version_fallo = salida; return; }
+  m.version_fallo = '';
+  if (nueva) { anotar('motor', `el servidor pasó a Khala ${nueva}`, 'el motor y el panel siguen con la versión anterior hasta que se reinicien'); avisar('fallas', `El servidor pasó a Khala ${nueva}, la versión que aprobó la empresa.`, 'Los agentes la toman al abrir su próxima sesión. El motor y el panel siguen con la versión anterior hasta que se apaguen y se enciendan de nuevo.'); }
+}
+
 async function pasada() {
   const ahora = reloj(), hoy = dia(ahora), metodo = leerMetodo(AGENTES);
   avisos = metodo.avisos;
@@ -503,8 +559,10 @@ async function pasada() {
   const quieto = fs.existsSync(en('pausa')) ? 'está en pausa' : metodo.falta ? 'gobernanza todavía no tiene el método de rutinas: nada corre' : !metodo.encendido ? 'el método de gobernanza lo tiene apagado' : '';
   if (motor.quieto !== quieto) anotar('motor', quieto || 'en marcha', metodo.despertar ? '' : quieto ? '' : 'solo anota: no despierta a nadie');
   motor.quieto = quieto; motor.despierta = metodo.despertar;
-  await vigilarModulos(ahora);
+  await vigilarConexiones(ahora);
   if (quieto) return guardar();
+  publicarPermisos(ahora);
+  revisarVersion(ahora);
   if (repartiendo) return guardar(); // el cartero está repartiendo: esta pasada no revisa ni despierta a nadie
 
   const rutinas = leerRutinas(AGENTES, metodo);
@@ -624,7 +682,7 @@ else if (orden === 'avisar-prueba') {
   const c = await abrirCanal(metodo.avisos);
   if (!c) fallar('el método de gobernanza no dice a dónde avisar: falta «avisos».');
   if (c.falta) fallar(c.falta + '.');
-  const { mal } = await c.modulo.enviar({ inst, conf: c.conf, mensaje: c.modulo.aviso({ tipo: 'prueba', titulo: 'Prueba de avisos', detalle: 'Si lees esto, los avisos del motor llegan aquí.\nAsí se ve un aviso: qué pasó arriba, el detalle debajo y este pie.', sistema: inst.sistema, hora: hora(reloj()) }) });
+  const { mal } = await c.conexion.enviar({ inst, conf: c.conf, mensaje: c.conexion.aviso({ tipo: 'prueba', titulo: 'Prueba de avisos', detalle: 'Si lees esto, los avisos del motor llegan aquí.\nAsí se ve un aviso: qué pasó arriba, el detalle debajo y este pie.', sistema: inst.sistema, hora: hora(reloj()) }) });
   if (mal) fallar('no salió el aviso: ' + mal);
   console.log('El aviso de prueba salió.');
 }

@@ -4,12 +4,13 @@
 //   - el nombre del sistema y quién puede entrar, de khala.json;
 //   - las personas, los equipos y los accesos, del archivo de permisos de gobernanza;
 //   - cada agente, de su propia carpeta: sus instrucciones, su cerebro, sus rutinas y su bandeja;
-//   - el motor, de <instalación>/motor/: el estado, la bitácora y el informe de cada corrida;
+//   - el motor, de <instalación>/datos-motor/: el estado, la bitácora y el informe de cada corrida;
 //   - las conexiones, de los nombres de las llaves. El contenido de una llave no se lee nunca.
 // Lo único que no sale solo es lo que una persona da por bueno: eso se anota en
 // `sistema-gobernanza/datos/avance.json`, con `panel.mjs marcar`.
 import fs from 'node:fs';
 import path from 'node:path';
+import { datosDelMotor, carpetasDeMensajes } from './comun.mjs';
 import { leerMetodo, leerRutinas, proxima, cuandoEnPalabras, dia, hora, revisores, deFabrica } from './rutinas-comun.mjs';
 
 export const ESTADOS = ['listo', 'por revisar', 'falta'];
@@ -85,9 +86,11 @@ function leerAgente(nombre, c) {
   const quien = (instrucciones.match(/^## Quién eres[ \t]*\n+([\s\S]*?)(?=\n## |$)/m) || [])[1] || '';
   const paginas = cuantos(path.join(dir, 'brain', 'paginas')), guias = cuantos(path.join(dir, 'brain', 'paginas', 'guias'));
   const paquetes = Object.entries((json(path.join(dir, '.claude', 'settings.json')) || {}).enabledPlugins || {}).filter(([, v]) => v).map(([k]) => k.split('@')[0]);
-  const bandeja = carpeta(path.join(dir, 'brain', 'bandeja')).filter((f) => f.endsWith('.md'));
+  // Su bandeja: los mensajes que le dejaron. La carpeta es `mensajes-entrada`, o `bandeja` si no se ha mudado.
+  const dirBandeja = path.join(dir, 'brain', carpetasDeMensajes(path.join(dir, 'brain')).entrada);
+  const bandeja = carpeta(dirBandeja).filter((f) => f.endsWith('.md'));
   // Los mensajes que quien los envió pidió atender en el momento: «prioridad: ahora» en su cabecera.
-  const ahora_ = bandeja.filter((f) => { const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(texto(path.join(dir, 'brain', 'bandeja', f))); return !!m && /^prioridad:\s*ahora\s*$/m.test(m[1]); });
+  const ahora_ = bandeja.filter((f) => { const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(texto(path.join(dirBandeja, f))); return !!m && /^prioridad:\s*ahora\s*$/m.test(m[1]); });
   const rutinas = c.rutinas.filter((r) => r.agente === nombre), activas = rutinas.filter((r) => r.situacion === 'activa').length;
   // Sus skills: cada skill propia es una carpeta en .claude/skills con su SKILL.md. Las de fábrica vienen con los paquetes.
   const skills = carpeta(path.join(dir, '.claude', 'skills')).filter((f) => fs.existsSync(path.join(dir, '.claude', 'skills', f, 'SKILL.md'))).sort();
@@ -125,7 +128,7 @@ function leerAgente(nombre, c) {
 
 // ---- el motor ----
 function leerMotor(c, ahora) {
-  const en = (...p) => path.join(c.raiz, 'motor', ...p);
+  const en = (...p) => path.join(datosDelMotor(c.raiz), ...p);
   const estado = json(en('estado.json'), {}) || {}, m = estado.motor || {}, er = estado.reparto || {}, otro = json(en('motor.json'));
   const tantas = (n, uno, varias) => `${n} ${n === 1 ? uno : varias}`;
   const filas = c.rutinas.map((x) => {
@@ -169,15 +172,15 @@ function conexion(x, e, ahora) {
   };
 }
 export function leerDia(raiz, d) {
-  const f = path.join(raiz, 'motor', 'bitacora', d + '.jsonl');
+  const f = path.join(datosDelMotor(raiz), 'bitacora', d + '.jsonl');
   const lineas = texto(f).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-  return { dia: d, lineas, informes: carpeta(path.join(raiz, 'motor', 'corridas', d)).filter((x) => x.endsWith('.md')).sort() };
+  return { dia: d, lineas, informes: carpeta(path.join(datosDelMotor(raiz), 'corridas', d)).filter((x) => x.endsWith('.md')).sort() };
 }
-export const diasConBitacora = (raiz) => carpeta(path.join(raiz, 'motor', 'bitacora')).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).map((f) => f.slice(0, 10)).sort().reverse();
+export const diasConBitacora = (raiz) => carpeta(path.join(datosDelMotor(raiz), 'bitacora')).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).map((f) => f.slice(0, 10)).sort().reverse();
 // El informe de una corrida. El nombre se comprueba: nada de salir de la carpeta de corridas.
 export function leerInforme(raiz, d, archivo) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !/^[A-Za-z0-9._-]+\.md$/.test(archivo) || archivo.includes('..')) return null;
-  const f = path.join(raiz, 'motor', 'corridas', d, archivo);
+  const f = path.join(datosDelMotor(raiz), 'corridas', d, archivo);
   return fs.existsSync(f) ? texto(f) : null;
 }
 

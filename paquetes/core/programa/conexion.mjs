@@ -20,7 +20,7 @@
 //     herramienta; en una rutina, esa orden la aprueba gobernanza.
 //
 // La llave se descifra en memoria y se le pasa al servidor por una variable. Nunca se muestra. También
-// recibe, en KHALA_LLAVE_ARCHIVO, dónde está guardada: la que se renueva sola, como la de algún módulo, la vuelve a guardar.
+// recibe, en KHALA_LLAVE_ARCHIVO, dónde está guardada: la que se renueva sola, como la de alguna conexión, la vuelve a guardar.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';

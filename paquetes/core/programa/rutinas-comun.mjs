@@ -16,7 +16,7 @@
 // El revisor es un programa del propio agente que no gasta: si no hay nada que hacer, su primera línea
 // dice NADA. Sin revisor, la rutina despierta al agente cada vez que le toca.
 //
-// El revisor también puede ser uno de fábrica, que viene con un módulo: "programa": "slack:slack-canales.mjs".
+// El revisor también puede ser uno de fábrica, que viene con una conexión: "programa": "slack:slack-canales.mjs".
 // `revisor.minutos` le da más de los dos minutos de base. `luego.informe: "gerencia"` hace que el motor le
 // entregue a gerencia, por donde van los avisos, lo que el agente respondió al terminar.
 //
@@ -32,19 +32,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { moduloDe } from './comun.mjs';
+import { conexionDe } from './comun.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
-// Los revisores de fábrica vienen en módulos, no en la carpeta del agente: "programa": "slack:slack-canales.mjs".
-// Cada módulo dice cuáles trae en su programa/revisores.json, y solo esos se pueden nombrar. Los dos que el
+// Los revisores de fábrica vienen en las conexiones, no en la carpeta del agente: "programa": "slack:slack-canales.mjs".
+// Cada conexión dice cuáles trae en su programa/revisores.json, y solo esos se pueden nombrar. Los dos que el
 // núcleo traía hasta la 0.1.51 se nombraban «khala:…», y después «core:…»: una rutina escrita así sigue valiendo.
 const DE_ANTES = { 'slack-canales.mjs': 'slack', 'whatsapp-grupos.mjs': 'whatsapp' };
-const partesDeFabrica = (p) => { const m = /^([a-z0-9][a-z0-9-]*):([\w.-]+\.mjs)$/.exec(String(p || '')); return m ? { modulo: ['core', 'khala'].includes(m[1]) ? DE_ANTES[m[2]] || null : m[1], archivo: m[2] } : null; };
+const partesDeFabrica = (p) => { const m = /^([a-z0-9][a-z0-9-]*):([\w.-]+\.mjs)$/.exec(String(p || '')); return m ? { conexion: ['core', 'khala'].includes(m[1]) ? DE_ANTES[m[2]] || null : m[1], archivo: m[2] } : null; };
 export const deFabrica = (p) => { const x = partesDeFabrica(p); return x ? x.archivo : null; };
-export const moduloDeFabrica = (p) => { const x = partesDeFabrica(p); return x ? x.modulo : null; };
-export const revisoresDeFabrica = (modulo) => { const dir = modulo && moduloDe(modulo); try { const l = dir && JSON.parse(fs.readFileSync(path.join(dir, 'revisores.json'), 'utf8')); return Array.isArray(l) ? l : null; } catch { return null; } };
-// Dónde está de verdad el programa de un revisor: en su módulo si es de fábrica, o en la carpeta del agente.
-export const programaDe = (rv, dirAgente) => { const x = partesDeFabrica(rv.programa); return x ? path.join((x.modulo && moduloDe(x.modulo)) || path.join(AQUI, 'modulo-no-instalado'), x.archivo) : path.join(dirAgente, rv.programa); };
+export const conexionDeFabrica = (p) => { const x = partesDeFabrica(p); return x ? x.conexion : null; };
+export const revisoresDeFabrica = (conexion) => { const dir = conexion && conexionDe(conexion); try { const l = dir && JSON.parse(fs.readFileSync(path.join(dir, 'revisores.json'), 'utf8')); return Array.isArray(l) ? l : null; } catch { return null; } };
+// Dónde está de verdad el programa de un revisor: en su conexión si es de fábrica, o en la carpeta del agente.
+export const programaDe = (rv, dirAgente) => { const x = partesDeFabrica(rv.programa); return x ? path.join((x.conexion && conexionDe(x.conexion)) || path.join(AQUI, 'conexion-no-instalada'), x.archivo) : path.join(dirAgente, rv.programa); };
 
 export const DIAS = ['dom', 'lun', 'mar', 'mie', 'jue', 'vie', 'sab'];
 const NOMBRES_DIA = { dom: 'domingo', lun: 'lunes', mar: 'martes', mie: 'miércoles', jue: 'jueves', vie: 'viernes', sab: 'sábado' };
@@ -93,7 +93,7 @@ export function validar(r, agente) {
   for (const rv of revisores(r)) {
     if (!rv || typeof rv !== 'object') { mal.push('cada revisor es un objeto con su «programa»'); continue; }
     const p = rv.programa || '';
-    if (deFabrica(p)) { const mod = moduloDeFabrica(p), trae = revisoresDeFabrica(mod); if (!mod) mal.push(`no existe el revisor de fábrica «${p}»`); else if (!trae) mal.push(`el revisor de fábrica «${p}» viene en el módulo «${mod}», que no está instalado junto al núcleo`); else if (!trae.includes(deFabrica(p))) mal.push(`no existe el revisor de fábrica «${p}». Los que trae el módulo «${mod}»: ${trae.map((x) => mod + ':' + x).join(', ')}`); }
+    if (deFabrica(p)) { const cual = conexionDeFabrica(p), trae = revisoresDeFabrica(cual); if (!cual) mal.push(`no existe el revisor de fábrica «${p}»`); else if (!trae) mal.push(`el revisor de fábrica «${p}» viene en la conexión «${cual}», que no está instalada junto al núcleo`); else if (!trae.includes(deFabrica(p))) mal.push(`no existe el revisor de fábrica «${p}». Los que trae la conexión «${cual}»: ${trae.map((x) => cual + ':' + x).join(', ')}`); }
     else if (!/^[\w./-]+\.(mjs|js)$/.test(p) || p.includes('..') || path.isAbsolute(p)) mal.push('el revisor es un programa .mjs de la carpeta del agente: programas/algo.mjs');
     if (rv.minutos !== undefined && !(Number.isInteger(rv.minutos) && rv.minutos >= 1 && rv.minutos <= 15)) mal.push('«revisor.minutos» es un número entero del 1 al 15');
     if (rv.argumentos && !(Array.isArray(rv.argumentos) && rv.argumentos.every((a) => typeof a === 'string'))) mal.push('«argumentos» es una lista de textos');

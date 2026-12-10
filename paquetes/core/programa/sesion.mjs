@@ -10,7 +10,7 @@
 // Un evento nunca debe estorbar a la sesión: ante cualquier problema termina callado y sin error.
 import fs from 'node:fs';
 import path from 'node:path';
-import { instalacion, esServidor } from './comun.mjs';
+import { instalacion, esServidor, datosDelMotor } from './comun.mjs';
 import { agenteDe, registrar, anotarFin, leerPedido, sesionesDe, marcarPrincipal, aperturasPendientes } from './sesiones.mjs';
 
 const [orden, ...resto] = process.argv.slice(2);
@@ -89,7 +89,7 @@ else if (orden === 'principal') {
 else if (orden === 'lista') {
   const inst = instalacion(opcion('instalacion') || process.cwd());
   if (!inst) { console.error('sesion: córrelo desde la instalación o con --instalacion.'); process.exit(1); }
-  const base = path.join(inst.raiz, 'motor', 'sesiones');
+  const base = path.join(datosDelMotor(inst), 'sesiones');
   const agentes = fs.existsSync(base) ? fs.readdirSync(base).filter((a) => fs.statSync(path.join(base, a)).isDirectory()).sort() : [];
   if (!agentes.length) console.log('Ningún agente tiene una sesión anotada.');
   for (const a of agentes) for (const s of sesionesDe(inst.raiz, a)) console.log(`${a} · ${s.titulo || '(sin título)'} · ${s.sesion}${s.principal ? ' · principal' : ''} · anotada ${s.cuando.slice(0, 16).replace('T', ' ')}`);

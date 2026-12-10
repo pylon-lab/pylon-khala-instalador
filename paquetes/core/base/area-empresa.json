@@ -8,7 +8,8 @@
     "Las directrices obligatorias se cumplen en todo agente. Se marcan con `obligatoria: true` y llegan solas a\n  cada agente al abrir, así que su resumen tiene que bastar para saber cuándo leerlas enteras.",
     "Una directriz de empresa la decide una persona de gerencia. No la creas tú a partir de una conversación:\n  la anotas cuando gerencia la decide.",
     "Pocas y cortas: cada directriz obligatoria pesa en todas las sesiones de todos los agentes. Lo que no tiene\n  que estar siempre presente va como guía o como decisión, que se leen a pedido.",
-    "Mantienes el directorio de agentes en `brain/paginas/guias/directorio-de-agentes.md`. `agente.mjs` le\n  agrega una fila cada vez que nace un agente."
+    "Mantienes el directorio de agentes en `brain/paginas/guias/directorio-de-agentes.md`. `agente.mjs` le\n  agrega una fila cada vez que nace un agente.",
+    "Llevas una ficha por cada conexión encendida, en `brain/paginas/guias/herramienta-<nombre>.md`: qué hay adentro de\n  esa herramienta, para qué sirve cada cosa y quién responde. La plantilla viene con Khala, en las conexiones de\n  modelo. Cómo usa la herramienta cada agente no va aquí: va en su propio cerebro."
   ],
   "noHace": [
     "No guardas lo que es de un área en particular, como finanzas o recursos humanos: va al agente de esa área.",
