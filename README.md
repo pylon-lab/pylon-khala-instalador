@@ -4,8 +4,8 @@ Pylon Khala es un framework para armar el sistema de agentes de una empresa: qu�
 usar cada uno, cómo se comunican y qué corre solo. Este repositorio tiene las versiones listas para
 instalar. **No se edita a mano:** cada versión se publica desde el taller de Pylon.
 
-La versión publicada es **Khala 0.3.4**. Qué trae está en [VERSIONES.md](VERSIONES.md) y qué
-cambió, en [notas/0.3.4.md](notas/0.3.4.md).
+La versión publicada es **Khala 0.3.5**. Qué trae está en [VERSIONES.md](VERSIONES.md) y qué
+cambió, en [notas/0.3.5.md](notas/0.3.5.md).
 
 | Qué hay | Para qué |
 | --- | --- |
@@ -18,7 +18,7 @@ cambió, en [notas/0.3.4.md](notas/0.3.4.md).
 
 ## Versiones
 
-Cada versión lleva una etiqueta de git con su número, como `v0.3.4`. Khala lleva un solo número
+Cada versión lleva una etiqueta de git con su número, como `v0.3.5`. Khala lleva un solo número
 de versión para todos sus paquetes. Una empresa instala la versión que aprobó, no la última que exista.
 
 ## Instalar una computadora

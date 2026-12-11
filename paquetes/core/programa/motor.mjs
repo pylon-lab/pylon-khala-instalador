@@ -41,7 +41,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { instalacion, abrirLlave, conexionDe, conexionesJunto, datosDelMotor, carpetasDeMensajes, seccionDeConexiones, PERMISOS_PUBLICADOS } from './comun.mjs';
 import { leerMetodo, leerRutinas, ordenDelRevisor, revisores, tocaCual, proxima, cuandoEnPalabras, duracion, dia, hora } from './rutinas-comun.mjs';
 import { sesionesDe, dejar, olvidar, anotarPedido, quitarPedido, leerFin, pedirApertura, quitarApertura, sesionConocida } from './sesiones.mjs';
-import { relevoPendiente, versionPropia, encenderSuelto } from './relevo.mjs';
+import { relevoPendiente, versionPropia, encenderSuelto, registrarEn } from './relevo.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const [orden, ...resto] = process.argv.slice(2);
@@ -615,7 +615,9 @@ async function relevarse() {
   const marcaDelRelevo = crypto.randomBytes(8).toString('hex'), mio = { pid: process.pid, desde: (visto && visto.pid === process.pid && visto.desde) || new Date().toISOString() };
   escribir(en('motor.json'), { ...mio, relevo: { marca: marcaDelRelevo, de: r.de, a: r.a, desde: new Date().toISOString() } });
   anotar('motor', `se releva para arrancar con Khala ${r.a}`, `corría con la ${r.de}`);
-  let mal = encenderSuelto(inst, 'motor', ['encender', '--instalacion', inst.raiz, '--releva', marcaDelRelevo], { salida: en('salida.log') });
+  // El reemplazo escribe su registro él mismo («--registro»): la orden no abre ningún archivo, así que arranca
+  // aunque este motor tenga tomado el suyo.
+  let mal = encenderSuelto(inst, 'motor', ['encender', '--instalacion', inst.raiz, '--releva', marcaDelRelevo, '--registro']);
   for (const tope = Date.now() + ESPERA_DEL_RELEVO; !mal && Date.now() < tope;) {
     if (otroVivo(leer(en('motor.json')))) process.exit(0); // el nuevo tomó el testigo
     await new Promise((ok) => setTimeout(ok, 200));
@@ -775,6 +777,9 @@ else if (orden === 'encender') {
   const otro = leer(en('motor.json')), releva = opcion('releva'), propia = versionPropia(AQUI, inst);
   const loReleva = !!(otro && otro.relevo && releva && otro.relevo.marca === releva);
   if (otro && otro.pid !== process.pid && vive(otro.pid) && !loReleva) { console.log('Ya hay un motor encendido en esta computadora.'); process.exit(0); }
+  // Encendido por la tarea programada o por un relevo, escribe su registro él mismo, en datos-motor\salida.log.
+  // Va después de mirar si ya hay otro: el que arranca cada diez minutos y se cierra no deja ningún renglón.
+  if (process.argv.includes('--registro')) registrarEn(en('salida.log'));
   escribir(en('motor.json'), { pid: process.pid, desde: new Date().toISOString() });
   anotar('motor', 'se encendió', [propia ? `con Khala ${propia}` : '', loReleva ? `tomó el relevo del motor que corría con la ${otro.relevo.de}` : ''].filter(Boolean).join(': '));
   for (;;) {

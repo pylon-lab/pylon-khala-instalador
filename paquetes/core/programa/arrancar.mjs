@@ -31,4 +31,9 @@ if (!fs.existsSync(destino)) fallar(`Khala ${uso.version} no trae el programa «
 
 // El programa se carga aquí mismo, y recibe lo que venía después de su nombre como si lo hubieran llamado a él.
 process.argv.splice(1, 2, destino);
-await import(pathToFileURL(destino).href);
+try { await import(pathToFileURL(destino).href); }
+catch (e) {
+  // Lo que enciende a un programa solo descarta su salida: si no llega a cargar, que quede dicho en algún lado.
+  try { const d = path.join(AQUI, '..', 'datos-motor'); fs.mkdirSync(d, { recursive: true }); fs.appendFileSync(path.join(d, 'arranque-errores.log'), `${new Date().toISOString()} ${programa}: ${(e && e.stack) || e}\n`); } catch { /* sin dónde anotarlo */ }
+  throw e;
+}

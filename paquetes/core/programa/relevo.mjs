@@ -4,7 +4,8 @@
 // Un programa que queda encendido (motor.mjs encender, panel.mjs encender) corre con la versión con que arrancó.
 // Cuando el servidor pasa a usar otra versión (khala\en-uso.json), cada uno se releva solo: enciende a su
 // reemplazo con el arranque estable, khala\arrancar.mjs, que carga la versión en uso, y termina. Cómo evita cada
-// uno quedar duplicado o cortar un trabajo está escrito en su programa; aquí está solo lo común.
+// uno quedar duplicado o cortar un trabajo está escrito en su programa; aquí está solo lo común: cómo sabe un
+// programa con qué versión corre, cómo escribe su registro sin dejarlo tomado y cómo enciende a su reemplazo.
 //
 // Vale solo en una instalación con la forma nueva y solo para un proceso que corre desde
 // <instalación>\khala\versiones\<versión>\paquetes\core\programa\. Uno que corre desde el taller, desde la copia
@@ -36,6 +37,33 @@ export function relevoPendiente(aqui, inst) {
   if (!de) return null;
   const a = (leer(path.join(inst.raiz, 'khala', 'en-uso.json')) || {}).version;
   return VERSION.test(a || '') && a !== de ? { de, a } : null;
+}
+
+// ---- el registro de un programa que queda encendido ----
+// Un programa encendido con «--registro» escribe su registro él mismo: abre el archivo, agrega el renglón y lo
+// cierra. Hasta la 0.3.4 lo escribía «cmd», con «>> archivo» en la orden que encendía al programa, y Windows
+// dejaba ese archivo tomado para escritura mientras el programa viviera. Su reemplazo se lanzaba con la misma
+// orden, no podía abrir el archivo y no llegaba a arrancar: así falló el primer relevo de verdad, el 11-dic-2026.
+// Ahora la orden descarta la salida y nadie deja el archivo tomado.
+// Si el archivo no se puede abrir en este momento, porque lo tiene tomado un programa encendido con la orden de
+// antes, los renglones esperan en memoria y se intenta de nuevo cada segundo: salen en cuanto ese programa termina.
+export function registrarEn(archivo) {
+  let espera = [], reintento = null;
+  const volcar = () => {
+    reintento = null;
+    if (!espera.length) return;
+    try { fs.mkdirSync(path.dirname(archivo), { recursive: true }); fs.appendFileSync(archivo, espera.join('')); espera = []; }
+    catch { if (espera.length > 500) espera = espera.slice(-500); reintento = setTimeout(volcar, 1000); reintento.unref(); }
+  };
+  const escribir = (texto) => { espera.push(texto); if (!reintento) volcar(); };
+  const renglon = (a) => a.map((x) => (typeof x === 'string' ? x : x instanceof Error ? x.stack || x.message : JSON.stringify(x))).join(' ') + '\n';
+  console.log = (...a) => escribir(renglon(a));
+  console.error = (...a) => escribir(renglon(a));
+  // Un error que nadie atendió tumba al programa: que al menos quede dicho por qué. Quien lo enciende otra vez es
+  // la tarea programada.
+  const caer = (e) => { espera.push(`${new Date().toISOString()} error sin atender: ${(e && e.stack) || e}\n`); try { fs.appendFileSync(archivo, espera.join('')); } catch { /* sin dónde decirlo */ } process.exit(1); };
+  process.on('uncaughtException', caer);
+  process.on('unhandledRejection', caer);
 }
 
 // ---- encender un programa suelto y sin ventana ----

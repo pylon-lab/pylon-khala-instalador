@@ -26,7 +26,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { instalacion, personaDeGit, datosDelMotor } from './comun.mjs';
-import { relevoPendiente, encenderSuelto } from './relevo.mjs';
+import { relevoPendiente, encenderSuelto, registrarEn } from './relevo.mjs';
 import { foto, marcar, ESTADOS, PUNTOS } from './panel-datos.mjs';
 import { inicio, agentes, agente, personas, rutinas, conexiones, actividad, informe, noExiste } from './panel-pantallas.mjs';
 
@@ -70,6 +70,8 @@ else if (orden === 'marcar') {
   servidor.on('error', (x) => { if (x.code === 'EADDRINUSE') { console.log(`panel: ya hay algo encendido en el puerto ${puerto}. No arranco otro.`); process.exit(0); } fallar(x.message); });
   servidor.listen(puerto, '127.0.0.1', () => {
     const real = servidor.address().port;
+    // Encendido por la tarea programada o por un relevo, escribe su registro él mismo, en datos-motor\panel.log.
+    if (process.argv.includes('--registro')) registrarEn(path.join(datosDelMotor(inst), 'panel.log'));
     console.log(`panel: encendido en http://localhost:${real} · ${inst.sistema} · ${new Date().toISOString()}`);
 
     // El relevo: cuando el servidor pasa a otra versión de Khala (khala\en-uso.json), el panel se reemplaza solo.
@@ -81,7 +83,8 @@ else if (orden === 'marcar') {
     // encender al nuevo, y solo uno lo puede tomar. Si en ese instante la tarea programada enciende otro, uno
     // de los dos se queda con el puerto y el otro se cierra solo, como siempre; cualquiera de los dos corre ya
     // con la versión nueva. Si en medio minuto nadie escucha, el que se iba vuelve a escuchar, lo anota en su
-    // salida de errores (datos-motor\panel.log) y prueba otra vez a la hora.
+    // registro (datos-motor\panel.log) y prueba otra vez a la hora. El reemplazo se lanza con «--registro»: su
+    // orden no abre ningún archivo, así que arranca aunque este panel tenga tomado el suyo.
     // Las pruebas usan KHALA_RELEVO, KHALA_RELEVO_ESPERA y KHALA_PANEL_PASO, como en el motor.
     const AQUI = path.dirname(fileURLToPath(import.meta.url)), sinRelevo = { a: '', desde: 0 };
     const espera = Number(process.env.KHALA_RELEVO_ESPERA) || 30000;
@@ -94,7 +97,7 @@ else if (orden === 'marcar') {
       const corta = setTimeout(() => servidor.closeAllConnections(), 5000);
       await new Promise((ok) => { servidor.close(ok); servidor.closeIdleConnections(); });
       clearTimeout(corta);
-      let mal = encenderSuelto(inst, 'panel', ['encender', '--puerto', String(real), '--instalacion', inst.raiz], { errores: path.join(datosDelMotor(inst), 'panel.log') });
+      let mal = encenderSuelto(inst, 'panel', ['encender', '--puerto', String(real), '--instalacion', inst.raiz, '--registro']);
       for (const tope = Date.now() + espera; !mal && Date.now() < tope;) {
         if (await alguienEscucha()) process.exit(0); // el panel nuevo ya atiende
         await new Promise((ok) => setTimeout(ok, 300));

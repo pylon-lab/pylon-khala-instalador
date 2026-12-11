@@ -13,7 +13,9 @@
 // Qué enciende. La tarea corre un archivo, <instalación>\khala\encender.vbs, que enciende sin abrir ninguna
 // ventana:
 //   - el motor de rutinas y el panel, con el arranque estable (khala\arrancar.mjs), que carga la versión de Khala
-//     en uso. Lo que escriben queda en datos-motor\salida.log y datos-motor\panel.log;
+//     en uso. Lo que escriben queda en datos-motor\salida.log y datos-motor\panel.log: lo escribe cada programa,
+//     con «--registro», y no la orden que lo enciende. Hasta la 0.3.4 lo escribía la orden, con «>> archivo», y
+//     el archivo quedaba tomado mientras el programa viviera: su reemplazo no podía arrancar;
 //   - lo que cada conexión de la empresa declare. Una conexión que necesita un programa siempre encendido, como
 //     un lector, trae el archivo conexiones\<nombre>\servidor.json:
 //       { "encender": [ { "programa": "programa/whatsapp.mjs", "argumentos": ["encender"], "errores": "conector-errores.log" } ] }
@@ -118,8 +120,8 @@ function textoDelVbs(buenas) {
     'Set s = CreateObject("WScript.Shell")',
     `s.CurrentDirectory = "${inst.raiz}"`,
     "' El motor de rutinas y el panel, con el arranque estable: carga la versión de Khala en uso (khala\\en-uso.json).",
-    lineaVbs(ordenDeNode(arranque, ['motor', 'encender', '--instalacion', inst.raiz], { salida: path.join(motor, 'salida.log') })),
-    lineaVbs(ordenDeNode(arranque, ['panel', 'encender', '--instalacion', inst.raiz], { errores: path.join(motor, 'panel.log') })),
+    lineaVbs(ordenDeNode(arranque, ['motor', 'encender', '--instalacion', inst.raiz, '--registro'])),
+    lineaVbs(ordenDeNode(arranque, ['panel', 'encender', '--instalacion', inst.raiz, '--registro'])),
   ];
   for (const b of buenas) l.push(`' La conexión ${b.conexion}, por su servidor.json.`, lineaVbs(ordenDeNode(b.programa, [...b.argumentos, '--instalacion', inst.raiz], b.errores ? { errores: b.errores } : {})));
   return l.join('\r\n') + '\r\n';
@@ -133,7 +135,7 @@ function loQueEnciende(texto) {
     if (/^\s*'/.test(linea) || !/\.Run\b/i.test(linea)) continue;
     const m = /(?:"([^"]+\.[cm]?js)"|([^\s"]+\.[cm]?js))(?=[\s"]|$)([^>]*)/i.exec(linea.replace(/""/g, '"'));
     if (!m) continue;
-    const programa = m[1] || m[2], palabras = m[3].replace(/--instalacion\s+("[^"]*"|\S+)/, '').replace(/"/g, '').trim().split(/\s+/).filter(Boolean).join(' ');
+    const programa = m[1] || m[2], palabras = m[3].replace(/--instalacion\s+("[^"]*"|\S+)/, '').replace(/(^|\s)--registro(?=\s|$)/, ' ').replace(/"/g, '').trim().split(/\s+/).filter(Boolean).join(' ');
     lista.push({ clave: `${path.resolve(programa).toLowerCase()} ${palabras}`.trim(), corto: `${path.relative(inst.raiz, programa) || programa} ${palabras}`.trim() });
   }
   return lista;
