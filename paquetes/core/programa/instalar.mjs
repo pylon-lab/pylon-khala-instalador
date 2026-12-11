@@ -61,7 +61,7 @@ function buscarClaude() {
   const directo = buscar('claude', [path.join(os.homedir(), '.local', 'bin', 'claude.exe')]);
   if (directo) return directo;
   // La aplicación de escritorio trae su propio ejecutable y no lo pone a la vista.
-  const r = correr('powershell', ['-NoProfile', '-NonInteractive', '-Command', "Get-ChildItem \"$env:LOCALAPPDATA\\Claude-Data\" -Recurse -Filter claude.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 -ExpandProperty FullName"]);
+  const r = correr('powershell', ['-NoProfile', '-NonInteractive', '-Command', "Get-ChildItem \"$env:LOCALAPPDATA\\Claude-Data\",\"$env:APPDATA\\Claude\\claude-code\" -Recurse -Filter claude.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 -ExpandProperty FullName"]);
   return r.ok && r.salida ? r.salida.split(/\r?\n/).pop() : null;
 }
 

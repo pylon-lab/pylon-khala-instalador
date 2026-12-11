@@ -100,9 +100,15 @@ function aprobar() {
   escribir(path.join(COPIA, 'khala.json'), { ...c, khala: { ...antes, version: v, huella } });
   bien(`Khala ${v} anotada como la versión aprobada (huella ${huella.slice(0, 10)})`);
   if (!fs.existsSync(path.join(COPIA, '.git'))) return aviso(`${COPIA} no es una copia de un repositorio: la aprobación quedó solo en esta computadora`);
-  const guardado = git(['add', '--', 'khala.json'], COPIA).ok && git(['commit', '--quiet', '-m', `Khala ${v} aprobada`, '--', 'khala.json'], COPIA).ok;
-  if (!guardado) return falta('no se pudo guardar la aprobación en el repositorio de instalación');
-  git(['pull', '--quiet', '--rebase', '--autostash'], COPIA).ok && git(['push', '--quiet'], COPIA).ok ? bien('subida al repositorio de instalación de la empresa: cada computadora la recibe con «bajar»') : falta('quedó guardada y no se pudo subir: súbela con git push desde ' + COPIA);
+  // Firma con lo que git tenga para esta computadora; si no tiene nada, como el servidor de una empresa, con la
+  // firma del agente desde el que se corre la orden o, a falta de ese, de gobernanza o de cualquier otro agente.
+  const agentes = path.join(inst.raiz, 'agentes'), deAgentes = fs.existsSync(agentes) ? fs.readdirSync(agentes).sort() : [];
+  const vecinos = [process.cwd(), ...['sistema-gobernanza', ...deAgentes].map((a) => path.join(agentes, a))].filter((d) => fs.existsSync(path.join(d, '.git')));
+  const firma = ['user.name', 'user.email'].flatMap((k) => { const valor = [COPIA, ...vecinos].map((d) => git(['config', k], d).salida).find(Boolean); return valor ? ['-c', `${k}=${valor}`] : []; });
+  let guardado = git(['add', '--', 'khala.json'], COPIA);
+  if (guardado.ok) guardado = git([...firma, 'commit', '--quiet', '-m', `Khala ${v} aprobada`, '--', 'khala.json'], COPIA);
+  if (!guardado.ok) return falta(`no se pudo guardar la aprobación en el repositorio de instalación: ${ultima(guardado.error || guardado.salida)}`);
+  git([...firma, 'pull', '--quiet', '--rebase', '--autostash'], COPIA).ok && git(['push', '--quiet'], COPIA).ok ? bien('subida al repositorio de instalación de la empresa: cada computadora la recibe con «bajar»') : falta('quedó guardada y no se pudo subir: súbela con git push desde ' + COPIA);
 }
 
 // ---- bajar: la versión aprobada, con su huella comprobada ----
@@ -148,13 +154,20 @@ function buscarClaude() {
   const directo = path.join(os.homedir(), '.local', 'bin', 'claude.exe');
   if (fs.existsSync(directo)) return directo;
   // La aplicación de escritorio trae su propio ejecutable y no lo pone a la vista.
-  const r = correr('powershell', ['-NoProfile', '-NonInteractive', '-Command', 'Get-ChildItem "$env:LOCALAPPDATA\\Claude-Data" -Recurse -Filter claude.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 -ExpandProperty FullName']);
+  const r = correr('powershell', ['-NoProfile', '-NonInteractive', '-Command', 'Get-ChildItem "$env:LOCALAPPDATA\\Claude-Data","$env:APPDATA\\Claude\\claude-code" -Recurse -Filter claude.exe -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 -ExpandProperty FullName']);
   return r.ok && r.salida ? ultima(r.salida) : null;
 }
 let claude;
 // Cada orden de Claude responde con una línea de JSON al final. El Claude de mentira de las pruebas es un .mjs.
+// Un Claude anterior no conoce la opción --json en todas sus órdenes (visto el 10-dic-2026 con Claude 2.1.231,
+// que la acepta al listar los orígenes y la rechaza al registrar uno): esa orden se repite sin la opción, y
+// las siguientes de la misma clase ya van sin ella. Sin JSON se sabe si salió bien, y no el detalle.
+const sinJson = new Set();
 function pedir(a, cwd) {
-  const r = claude.endsWith('.mjs') ? correr(process.execPath, [claude, ...a, '--json'], { cwd }) : correr(claude, [...a, '--json'], { cwd });
+  const clase = a.slice(0, a[1] === 'marketplace' ? 3 : 2).join(' ');
+  const una = (mas) => (claude.endsWith('.mjs') ? correr(process.execPath, [claude, ...a, ...mas], { cwd }) : correr(claude, [...a, ...mas], { cwd }));
+  let r = sinJson.has(clase) ? una([]) : una(['--json']);
+  if (!r.ok && !sinJson.has(clase) && /unknown option '?--json/i.test(r.error + '\n' + r.salida)) { sinJson.add(clase); r = una([]); }
   // La lista de orígenes viene como un JSON de varias líneas; lo demás, como una sola línea al final.
   let j = null;
   for (const texto of [r.salida, ultima(r.salida)]) { try { j = JSON.parse(texto); break; } catch { /* no es JSON */ } }
@@ -202,7 +215,8 @@ function usar() {
       if (!puesto.ok) { falta(`${ag}: no se pudo poner ${p}: ${puesto.mensaje}`); continue; }
       const nuevo = !(puesto.j && puesto.j.installedVersion), al = pedir(['plugin', 'update', p + sufijo, '--scope', 'project'], dir);
       if (!al.ok) { falta(`${ag}: no se pudo poner ${p} en la versión de ahora: ${al.mensaje}`); continue; }
-      if (nuevo) { cambiados++; bien(`${ag}: ${p} instalado`); }
+      if (!puesto.j && !al.j) { cambiados++; bien(`${ag}: ${p} puesto en la versión de ahora`); }
+      else if (nuevo) { cambiados++; bien(`${ag}: ${p} instalado`); }
       else if (al.j && al.j.updateOutcome === 'updated') { cambiados++; bien(`${ag}: ${p} pasó de ${al.j.oldVersion} a ${al.j.newVersion}`); }
       else bien(`${ag}: ${p} al día`);
     }
