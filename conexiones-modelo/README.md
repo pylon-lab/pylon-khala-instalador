@@ -46,13 +46,29 @@ conexiones en su repositorio.
 
 ```text
 conexiones\<nombre>\
-└─ programa\                   los programas que entran a la herramienta (sube a GitHub)
+├─ programa\                   los programas que entran a la herramienta (sube a GitHub)
+└─ servidor.json               solo si la conexión deja algo encendido en el servidor (sube a GitHub)
 
 datos-conexiones\<nombre>\     lo que la conexión guarda en esa computadora (nunca sube a GitHub)
 ```
 
 Lo que se guarda va aparte a propósito: la carpeta de la conexión es un repositorio, y así lo guardado no
 se sube por error ni se pierde si esa carpeta se borra y se vuelve a bajar.
+
+### Una conexión que deja un programa encendido en el servidor
+
+Algunas conexiones tienen un programa que escucha todo el tiempo, como el lector de los grupos de WhatsApp.
+Desde la 0.3.2, la conexión lo declara en un archivo `servidor.json`, en su carpeta:
+
+```json
+{ "encender": [ { "programa": "programa/whatsapp.mjs", "argumentos": ["encender"], "errores": "conector-errores.log" } ] }
+```
+
+`tarea.mjs crear`, que arma el encendido del servidor, lee ese archivo y agrega una línea por cada entrada: corre
+el programa con Node, le pasa `--instalacion <carpeta de la instalación>` y manda los errores a
+`datos-conexiones\<nombre>\`. El programa tiene que estar dentro de la carpeta de la conexión, y cerrarse solo
+si ya hay otro igual encendido, porque el encendido se repite cada diez minutos. `argumentos` y `errores` pueden
+faltar. Una conexión que no deja nada encendido no lleva este archivo.
 
 ## Las guías que hay
 

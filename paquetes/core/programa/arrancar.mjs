@@ -11,7 +11,9 @@
 //
 // Este archivo no se corre desde la carpeta de una versión: «actualizar.mjs usar» lo copia a
 // <instalación>\khala\arrancar.mjs cada vez que la computadora pasa a usar una versión. Un programa ya encendido
-// sigue con la versión con que arrancó: para que tome la nueva hay que apagarlo y encenderlo de nuevo.
+// sigue con la versión con que arrancó hasta que se enciende de nuevo. El motor y el panel lo hacen solos: cuando
+// ven que la versión en uso cambió, encienden a su reemplazo con este mismo archivo y terminan (relevo.mjs).
+// Lo que enciende a todos al iniciar sesión es la tarea programada que crea «tarea.mjs crear».
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

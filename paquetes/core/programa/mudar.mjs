@@ -52,8 +52,8 @@
 //   - Las tareas programadas de Windows que la nombran. Solo las lee, con «schtasks /query /fo csv /v».
 //     Las pruebas ponen ese texto en KHALA_TAREAS.
 //   - Los archivos de arranque (.vbs, .cmd, .bat, .ps1) que estén sueltos en la carpeta mudada o que una
-//     tarea programada de esta instalación nombre. El motor no crea su encendedor: en la primera empresa se
-//     escribió a mano dentro de su carpeta, con la ruta escrita. No hay una orden que lo vuelva a crear.
+//     tarea programada de esta instalación nombre. En la primera empresa el encendedor se escribió
+//     a mano dentro de la carpeta del motor, con la ruta escrita. Desde la 0.3.2 lo crea «tarea.mjs crear».
 //   - Lo que esas tareas y esos archivos encienden: si es un motor.mjs o un whatsapp.mjs de una versión que
 //     no conoce las carpetas nuevas, al encenderse después de mudar vuelve a crear la de antes, vacía. Lo que
 //     se enciende con «khala\arrancar.mjs» no entra aquí: ese arranque carga siempre la versión en uso.

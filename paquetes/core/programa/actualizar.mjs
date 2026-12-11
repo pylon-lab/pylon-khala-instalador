@@ -31,8 +31,11 @@
 // quita el origen anterior: quitarlo desinstala los paquetes y borra «enabledPlugins» de cada agente.
 // Comprobado el 10-dic-2026 con Claude 2.1.341.
 //
-// Ninguna orden reinicia nada: las sesiones abiertas y los programas encendidos del servidor siguen con la
-// versión anterior hasta que se abren de nuevo. Las pruebas ponen un Claude de mentira en KHALA_CLAUDE.
+// Ninguna orden de aquí reinicia nada. Las sesiones abiertas siguen con la versión anterior hasta que se abren
+// de nuevo. El motor y el panel del servidor se relevan solos desde la 0.3.2: cuando ven que la versión en uso
+// cambió, encienden a su reemplazo y terminan, sin cortar ninguna rutina (relevo.mjs). Por eso se conserva la
+// versión anterior: un programa encendido sigue leyendo de su carpeta hasta que se releva.
+// Las pruebas ponen un Claude de mentira en KHALA_CLAUDE.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -220,6 +223,10 @@ function usar() {
       else if (al.j && al.j.updateOutcome === 'updated') { cambiados++; bien(`${ag}: ${p} pasó de ${al.j.oldVersion} a ${al.j.newVersion}`); }
       else bien(`${ag}: ${p} al día`);
     }
+    // Al instalar, Claude reescribe .claude/settings.json del agente con otro fin de línea, y git lo da por
+    // cambiado sin que haya cambiado nada: confunde a quien mira el agente y hace fallar un «git pull» hecho a
+    // mano. Si la única diferencia es esa, se deja el archivo como lo bajó git.
+    if (!simular && pide.length && fs.existsSync(path.join(dir, '.git')) && /\.claude\/settings\.json$/m.test(git(['status', '--porcelain', '--', '.claude/settings.json'], dir).salida) && git(['diff', '--quiet', '--ignore-cr-at-eol', '--', '.claude/settings.json'], dir).ok) git(['checkout', '--', '.claude/settings.json'], dir);
   }
   if (simular || faltas) return;
 
@@ -233,7 +240,7 @@ function usar() {
   // del servidor apunte siempre a la misma ruta. Las versiones anteriores a la 0.3.0 no lo traen.
   const arranque = path.join(VERSIONES, a.version, 'paquetes', 'core', 'programa', 'arrancar.mjs');
   if (fs.existsSync(arranque)) fs.copyFileSync(arranque, path.join(KHALA, 'arrancar.mjs'));
-  if (esServidor(inst)) aviso(`los programas del servidor que estén encendidos (motor, panel) siguen con la versión con que arrancaron, hasta que se apaguen y se enciendan de nuevo.${fs.existsSync(arranque) ? ` Se encienden siempre con la misma orden, sea cual sea la versión: node "${path.join(KHALA, 'arrancar.mjs')}" motor encender --instalacion "${inst.raiz}"` : ''}`);
+  if (esServidor(inst)) aviso(`el motor y el panel que estén encendidos se relevan solos en cuanto terminen lo que están corriendo, si arrancaron con la 0.3.2 o una posterior. Los que arrancaron con una versión anterior siguen con ella hasta que se apaguen y se enciendan de nuevo: hazlo antes de la próxima versión, porque al cambiar otra vez se borra la carpeta de la que leen.${fs.existsSync(arranque) ? ` Se encienden siempre con la misma orden, sea cual sea la versión: node "${path.join(KHALA, 'arrancar.mjs')}" motor encender --instalacion "${inst.raiz}"` : ''}`);
 }
 
 // ---- al-dia: bajar y usar, solo si hace falta ----

@@ -19,9 +19,14 @@
 // Escucha solo en esta computadora (127.0.0.1): desde otra no se puede abrir. Por eso todavía no pide
 // identificarse. Nunca muestra el contenido de una llave: de las llaves solo lee el nombre del archivo.
 // Los datos salen de panel-datos.mjs y las pantallas, de panel-pantallas.mjs.
+//
+// El panel encendido se releva solo cuando el servidor pasa a otra versión de Khala: está abajo, en «encender».
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
-import { instalacion, personaDeGit } from './comun.mjs';
+import { fileURLToPath } from 'node:url';
+import { instalacion, personaDeGit, datosDelMotor } from './comun.mjs';
+import { relevoPendiente, encenderSuelto } from './relevo.mjs';
 import { foto, marcar, ESTADOS, PUNTOS } from './panel-datos.mjs';
 import { inicio, agentes, agente, personas, rutinas, conexiones, actividad, informe, noExiste } from './panel-pantallas.mjs';
 
@@ -61,6 +66,45 @@ else if (orden === 'marcar') {
 } else if (orden === 'encender') {
   const puerto = Number(opcion('puerto') || process.env.KHALA_PANEL_PUERTO || 4747);
   const servidor = http.createServer(atender);
+  let relevando = false;
   servidor.on('error', (x) => { if (x.code === 'EADDRINUSE') { console.log(`panel: ya hay algo encendido en el puerto ${puerto}. No arranco otro.`); process.exit(0); } fallar(x.message); });
-  servidor.listen(puerto, '127.0.0.1', () => console.log(`panel: encendido en http://localhost:${servidor.address().port} · ${inst.sistema} · ${new Date().toISOString()}`));
+  servidor.listen(puerto, '127.0.0.1', () => {
+    const real = servidor.address().port;
+    console.log(`panel: encendido en http://localhost:${real} · ${inst.sistema} · ${new Date().toISOString()}`);
+
+    // El relevo: cuando el servidor pasa a otra versión de Khala (khala\en-uso.json), el panel se reemplaza solo.
+    // Vale solo para el panel encendido desde khala\versiones\<versión>\ de una instalación con la forma nueva
+    // (relevo.mjs). Lo mira una vez por minuto. No corre rutinas, así que no espera a nadie: deja de escuchar
+    // cuando termina de responder lo que tenía a medias, enciende a su reemplazo con el arranque estable y
+    // termina cuando ve que alguien escucha otra vez en el puerto.
+    // Lo que impide que haya dos paneles es el puerto, y sigue siendo así: el que se va lo suelta antes de
+    // encender al nuevo, y solo uno lo puede tomar. Si en ese instante la tarea programada enciende otro, uno
+    // de los dos se queda con el puerto y el otro se cierra solo, como siempre; cualquiera de los dos corre ya
+    // con la versión nueva. Si en medio minuto nadie escucha, el que se iba vuelve a escuchar, lo anota en su
+    // salida de errores (datos-motor\panel.log) y prueba otra vez a la hora.
+    // Las pruebas usan KHALA_RELEVO, KHALA_RELEVO_ESPERA y KHALA_PANEL_PASO, como en el motor.
+    const AQUI = path.dirname(fileURLToPath(import.meta.url)), sinRelevo = { a: '', desde: 0 };
+    const espera = Number(process.env.KHALA_RELEVO_ESPERA) || 30000;
+    const alguienEscucha = () => new Promise((si) => { const c = net.connect(real, '127.0.0.1'); c.setTimeout(1000); c.once('connect', () => { c.destroy(); si(true); }); c.once('error', () => si(false)); c.once('timeout', () => { c.destroy(); si(false); }); });
+    const mirar = async () => {
+      const r = relevando ? null : relevoPendiente(AQUI, inst);
+      if (!r || (sinRelevo.a === r.a && Date.now() - sinRelevo.desde < 3600000)) return;
+      relevando = true;
+      console.error(`panel: se releva para arrancar con Khala ${r.a}; corría con la ${r.de} · ${new Date().toISOString()}`);
+      const corta = setTimeout(() => servidor.closeAllConnections(), 5000);
+      await new Promise((ok) => { servidor.close(ok); servidor.closeIdleConnections(); });
+      clearTimeout(corta);
+      let mal = encenderSuelto(inst, 'panel', ['encender', '--puerto', String(real), '--instalacion', inst.raiz], { errores: path.join(datosDelMotor(inst), 'panel.log') });
+      for (const tope = Date.now() + espera; !mal && Date.now() < tope;) {
+        if (await alguienEscucha()) process.exit(0); // el panel nuevo ya atiende
+        await new Promise((ok) => setTimeout(ok, 300));
+      }
+      // Nadie tomó el puerto: este vuelve a escuchar. Si justo ahora lo tomó otro panel, este se cierra, como
+      // cualquier panel que encuentra el puerto ocupado.
+      Object.assign(sinRelevo, { a: r.a, desde: Date.now() });
+      console.error(`panel: no pudo relevarse: ${mal || `el panel nuevo no arrancó en ${Math.round(espera / 1000)} segundos`}. Sigue con Khala ${r.de} y lo intenta otra vez en una hora.`);
+      servidor.listen(real, '127.0.0.1', () => { relevando = false; });
+    };
+    setInterval(() => { mirar().catch((x) => console.error('panel: error al relevarse: ' + x.message)); }, Number(process.env.KHALA_PANEL_PASO) || 60000);
+  });
 } else fallar('uso: panel.mjs encender [--puerto 4747] | foto | marcar …');

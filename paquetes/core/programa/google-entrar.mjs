@@ -1,9 +1,14 @@
 #!/usr/bin/env node
 // Inicio de sesión de la persona con su cuenta de Google de la empresa. Corre en la computadora de la persona.
 //
-//   node google-entrar.mjs
+//   node google-entrar.mjs                         o, con el arranque estable: node <instalación>\khala\arrancar.mjs google-entrar
+//   KHALA_SIN_NAVEGADOR=1 node google-entrar.mjs   no abre el navegador: solo muestra el enlace
 //
-// Abre el navegador en la página de Google. La persona entra con su cuenta de la empresa y acepta. Google
+// Se corre parado en la carpeta de la instalación o en la de un agente. Abre el navegador de siempre de la
+// computadora en la página de Google; si la cuenta de la empresa está en otro perfil del navegador, se copia el
+// enlace y se abre ahí. El enlace vale diez minutos.
+//
+// La persona entra con su cuenta de la empresa y acepta. Google
 // la devuelve a esta misma computadora y el programa guarda, cifrada, la sesión con la que después
 // identidad.mjs comprueba que la cuenta sigue activa.
 //
@@ -22,7 +27,7 @@ const fallar = (t) => { throw new Falla(t); };
 const AUTORIZAR = process.env.KHALA_GOOGLE_AUTORIZAR || 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN = process.env.KHALA_GOOGLE_TOKEN || 'https://oauth2.googleapis.com/token';
 const ANULAR = process.env.KHALA_GOOGLE_ANULAR || 'https://oauth2.googleapis.com/revoke';
-const ESPERA = 5 * 60 * 1000;
+const ESPERA = 10 * 60 * 1000;
 const url64 = (b) => b.toString('base64url');
 
 async function principal() {
@@ -45,7 +50,7 @@ async function principal() {
   await new Promise((ok) => servidor.listen(0, '127.0.0.1', ok));
   const retorno = `http://127.0.0.1:${servidor.address().port}`;
   const llegada = new Promise((ok, mal) => {
-    const reloj = setTimeout(() => mal(new Falla('nadie terminó el inicio de sesión en 5 minutos.')), ESPERA);
+    const reloj = setTimeout(() => mal(new Falla('nadie terminó el inicio de sesión en 10 minutos. Vuelve a correr esta misma orden: da un enlace nuevo.')), ESPERA);
     servidor.on('request', (req, res) => {
       const u = new URL(req.url, retorno);
       if (!u.searchParams.has('code') && !u.searchParams.has('error')) { res.statusCode = 404; return res.end(); }
@@ -58,7 +63,7 @@ async function principal() {
 
   const q = new URLSearchParams({ client_id: conf.cliente, redirect_uri: retorno, response_type: 'code', scope: 'openid email', access_type: 'offline', prompt: 'consent', hd: conf.dominio, login_hint: correo, state: estado, code_challenge: reto, code_challenge_method: 'S256' });
   const enlace = `${AUTORIZAR}?${q}`;
-  console.log(`Inicio de sesión de ${correo} con Google. Se abre el navegador; si no se abre, copia este enlace:`);
+  console.log(`Inicio de sesión de ${correo} con Google. Tienes 10 minutos. Se abre el navegador de siempre de esta computadora; si no se abre, o si tu cuenta de la empresa está en otro perfil del navegador, copia este enlace y ábrelo ahí:`);
   console.log(enlace);
   if (!process.env.KHALA_SIN_NAVEGADOR) spawn('cmd', ['/c', 'start', '""', enlace.replace(/&/g, '^&')], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 

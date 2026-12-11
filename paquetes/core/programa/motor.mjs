@@ -17,6 +17,9 @@
 // no es un repositorio: el estado, la bitácora de cada día y el informe de cada corrida. Una instalación
 // anterior al 9-dic-2026 lo tiene en `<instalación>/motor/` y lo sigue usando ahí hasta que se mude.
 //
+// El motor encendido se releva solo cuando el servidor pasa a otra versión de Khala: espera a no tener nada
+// corriendo, enciende a su reemplazo con `khala\arrancar.mjs` y termina. Está más abajo, en «el relevo».
+//
 // En cada pasada, por cada rutina activa a la que le toca:
 //   1. Si su agente está ocupado, espera a la siguiente pasada. Nunca corren dos a la vez en un agente.
 //   2. Corre su revisor, que es un programa y no gasta. Si dice NADA, ahí termina.
@@ -38,6 +41,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { instalacion, abrirLlave, conexionDe, conexionesJunto, datosDelMotor, carpetasDeMensajes, seccionDeConexiones, PERMISOS_PUBLICADOS } from './comun.mjs';
 import { leerMetodo, leerRutinas, ordenDelRevisor, revisores, tocaCual, proxima, cuandoEnPalabras, duracion, dia, hora } from './rutinas-comun.mjs';
 import { sesionesDe, dejar, olvidar, anotarPedido, quitarPedido, leerFin, pedirApertura, quitarApertura, sesionConocida } from './sesiones.mjs';
+import { relevoPendiente, versionPropia, encenderSuelto } from './relevo.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const [orden, ...resto] = process.argv.slice(2);
@@ -426,7 +430,7 @@ function despachar(metodo) {
 let repartiendo = null;
 function repartir(ahora, metodo) {
   const r = metodo.reparto, er = (estado.reparto = estado.reparto || {});
-  if (!r.encendido || repartiendo || corriendo.size || cola.length) return;
+  if (!r.encendido || repartiendo || corriendo.size || cola.length || debeIrse()) return; // con el relevo pendiente no empieza a repartir
   if (er.ultima && ahora.getTime() - er.ultima < duracion(r.cada) - 5000) return;
   er.ultima = ahora.getTime();
   const otros = fs.readdirSync(en('candados')).map((f) => f.replace(/\.json$/, ''));
@@ -536,8 +540,8 @@ function publicarPermisos(ahora) {
 // ---- la versión de Khala del servidor, al día sola ----
 // Una vez al día el motor mira si la empresa aprobó una versión de Khala distinta de la que usa el servidor y,
 // si es así, la baja y hace que Claude la use: «actualizar.mjs al-dia». Solo en una instalación con la forma
-// nueva, donde la versión aprobada está escrita en khala\instalacion; en las demás no hace nada. El motor mismo
-// sigue con la versión con que arrancó hasta que lo reinicien: lo anota y avisa.
+// nueva, donde la versión aprobada está escrita en khala\instalacion; en las demás no hace nada. Cuando el
+// servidor cambia de versión lo anota y avisa, y dice qué pasa con el motor mismo: se releva solo (más abajo).
 const ACTUALIZAR = process.env.KHALA_ACTUALIZAR || path.join(AQUI, 'actualizar.mjs');
 function revisarVersion(ahora) {
   const m = estado.motor;
@@ -548,7 +552,84 @@ function revisarVersion(ahora) {
   const salida = ((r.stdout || '') + '\n' + (r.stderr || '')).trim(), nueva = (salida.match(/esta computadora usa Khala (\d+\.\d+\.\d+)/) || [])[1];
   if (r.status !== 0) { anotar('motor', 'no pudo poner al día la versión de Khala', salida); if (m.version_fallo !== salida) avisar('fallas', 'El motor no pudo poner al día la versión de Khala del servidor.', salida + '\n\nVuelve a intentar mañana, o a mano: actualizar.mjs al-dia'); m.version_fallo = salida; return; }
   m.version_fallo = '';
-  if (nueva) { anotar('motor', `el servidor pasó a Khala ${nueva}`, 'el motor y el panel siguen con la versión anterior hasta que se reinicien'); avisar('fallas', `El servidor pasó a Khala ${nueva}, la versión que aprobó la empresa.`, 'Los agentes la toman al abrir su próxima sesión. El motor y el panel siguen con la versión anterior hasta que se apaguen y se enciendan de nuevo.'); }
+  if (!nueva) return;
+  const propia = versionPropia(AQUI, inst);
+  const sigue = orden !== 'encender' ? 'El motor y el panel que estén encendidos desde khala\\versiones se relevan solos al ver el cambio.'
+    : !propia ? 'Este motor no corre desde khala\\versiones y no se releva solo: para que tome la versión nueva hay que apagarlo y encenderlo con khala\\arrancar.mjs.'
+      : propia === nueva ? 'Este motor ya corre con esa versión.'
+        : `${enCalma() ? 'El motor se releva solo ahora, en esta misma pasada' : 'El motor se relevará solo en cuanto termine lo que está corriendo'}, y el panel dentro de un minuto: no hay que reiniciar nada.`;
+  anotar('motor', `el servidor pasó a Khala ${nueva}`, sigue);
+  avisar('fallas', `El servidor pasó a Khala ${nueva}, la versión que aprobó la empresa.`, 'Los agentes la toman al abrir su próxima sesión. ' + sigue);
+}
+
+// ---- el relevo: el motor se reemplaza solo cuando el servidor cambia de versión ----
+// El motor encendido corre con la versión de Khala con que arrancó. Cuando khala\en-uso.json dice otra, porque
+// él mismo corrió «al-dia» o porque alguien la cambió a mano, enciende a su reemplazo con el arranque estable y
+// termina. Vale solo para el motor encendido desde khala\versiones\<versión>\ de una instalación con la forma
+// nueva (relevo.mjs): el que corre desde el taller, una «vuelta» o una instalación con la forma de antes no se
+// releva.
+//
+// Nunca corta un trabajo. Desde que ve el cambio no empieza nada nuevo: no revisa rutinas, no mira bandejas y
+// no reparte; solo despacha lo que ya estaba en la fila. Se releva en la primera pasada en que está en calma:
+// sin corridas en marcha, sin nada en la fila, sin candados suyos y sin el cartero repartiendo. Lo que quedó sin
+// revisar lo revisa el motor nuevo al arrancar, con el mismo estado. Una rutina de hora fija tiene dos horas de
+// margen, y una corrida dura como mucho lo que gobernanza permite (30 minutos, si no dice otra cosa): no se pierde ninguna.
+//
+// El cruce con «ya hay un motor encendido». El testigo es motor.json: dice qué proceso es el motor, y un motor
+// que arranca y ve ahí a otro vivo se cierra. Para relevarse, el que se va escribe en motor.json una marca al
+// azar y enciende al nuevo con «--releva <marca>». Solo quien trae esa marca le puede quitar el testigo a un
+// motor vivo; cualquier otro que arranque en ese momento, como el de la tarea programada de cada diez minutos,
+// ve un motor vivo y se cierra, igual que siempre. El que se va no termina hasta ver en motor.json a otro
+// proceso vivo: así el testigo nunca queda en manos de un proceso muerto, que dejaría pasar a dos a la vez, y
+// mientras espera ya no hace pasadas, así que nunca trabajan dos. Si en medio minuto nadie tomó el testigo, el
+// que se iba borra la marca, lo anota, avisa y sigue trabajando con su versión; prueba otra vez a la hora. Y un
+// motor que alguna vez ve el testigo en manos de otro motor vivo se cierra en su primer momento de calma.
+//
+// Las pruebas ponen KHALA_RELEVO (un archivo donde se anota la orden que se lanzaría, sin lanzarla),
+// KHALA_RELEVO_ESPERA (cuánto espera al nuevo, en milisegundos) y KHALA_MOTOR_PASO (cada cuánto es una pasada).
+const PASO = Number(process.env.KHALA_MOTOR_PASO) || 0, ESPERA_DEL_RELEVO = Number(process.env.KHALA_RELEVO_ESPERA) || 30000;
+let cedido = false, esperaCalma = '';
+const sinRelevo = { a: '', desde: 0 }; // el último relevo que no salió: a esa versión no se insiste hasta una hora después
+const enCalma = () => !corriendo.size && !cola.length && !repartiendo && !enMarcha.size && !fs.readdirSync(en('candados')).some((f) => (leer(en('candados', f)) || {}).pid === process.pid);
+// Por qué tiene que irse este motor, o null: { cedido } si el testigo lo tiene otro, { de, a } si cambió la versión.
+function debeIrse() {
+  if (orden !== 'encender') return null;
+  if (cedido) return { cedido };
+  const r = relevoPendiente(AQUI, inst);
+  return r && !(sinRelevo.a === r.a && Date.now() - sinRelevo.desde < 3600000) ? r : null;
+}
+async function relevarse() {
+  const visto = leer(en('motor.json')), otroVivo = (d) => !!d && d.pid !== process.pid && vive(d.pid);
+  if (otroVivo(visto)) cedido = true;
+  const r = debeIrse();
+  if (!r) { esperaCalma = ''; return; }
+  if (!enCalma()) {
+    const que = r.cedido ? 'otro' : r.a;
+    if (esperaCalma !== que) anotar('motor', r.cedido ? 'hay otro motor encendido: este se cierra en cuanto termine lo que está corriendo' : `se relevará para arrancar con Khala ${r.a} en cuanto termine lo que está corriendo`, 'mientras tanto no empieza nada nuevo');
+    esperaCalma = que;
+    return;
+  }
+  await Promise.allSettled([...enviando]); // los avisos que estaban saliendo
+  if (r.cedido) { anotar('motor', 'se cierra: hay otro motor encendido', `el testigo, motor.json, lo tiene el proceso ${visto.pid}`); process.exit(0); }
+  guardar();
+  const marcaDelRelevo = crypto.randomBytes(8).toString('hex'), mio = { pid: process.pid, desde: (visto && visto.pid === process.pid && visto.desde) || new Date().toISOString() };
+  escribir(en('motor.json'), { ...mio, relevo: { marca: marcaDelRelevo, de: r.de, a: r.a, desde: new Date().toISOString() } });
+  anotar('motor', `se releva para arrancar con Khala ${r.a}`, `corría con la ${r.de}`);
+  let mal = encenderSuelto(inst, 'motor', ['encender', '--instalacion', inst.raiz, '--releva', marcaDelRelevo], { salida: en('salida.log') });
+  for (const tope = Date.now() + ESPERA_DEL_RELEVO; !mal && Date.now() < tope;) {
+    if (otroVivo(leer(en('motor.json')))) process.exit(0); // el nuevo tomó el testigo
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
+  if (otroVivo(leer(en('motor.json')))) process.exit(0);
+  // Nadie tomó el testigo: se queda con él, sin la marca, y sigue trabajando.
+  escribir(en('motor.json'), mio);
+  Object.assign(sinRelevo, { a: r.a, desde: Date.now() });
+  mal = mal || `el motor nuevo no tomó el lugar en ${Math.round(ESPERA_DEL_RELEVO / 1000)} segundos`;
+  anotar('motor', `no pudo relevarse: sigue con Khala ${r.de}`, mal + '. Lo intenta otra vez en una hora');
+  const m = (estado.motor = estado.motor || {});
+  if (m.relevo_fallo !== r.a) avisar('fallas', `El motor no pudo relevarse para arrancar con Khala ${r.a}: sigue trabajando con la ${r.de}.`, mal + '\n\nLo intenta otra vez solo, en una hora. Para no esperar: apagarlo en un momento sin corridas y encenderlo con khala\\arrancar.mjs.');
+  m.relevo_fallo = r.a;
+  guardar();
 }
 
 async function pasada() {
@@ -559,10 +640,13 @@ async function pasada() {
   const quieto = fs.existsSync(en('pausa')) ? 'está en pausa' : metodo.falta ? 'gobernanza todavía no tiene el método de rutinas: nada corre' : !metodo.encendido ? 'el método de gobernanza lo tiene apagado' : '';
   if (motor.quieto !== quieto) anotar('motor', quieto || 'en marcha', metodo.despertar ? '' : quieto ? '' : 'solo anota: no despierta a nadie');
   motor.quieto = quieto; motor.despierta = metodo.despertar;
+  // Con el relevo pendiente no se empieza nada nuevo: solo sale lo que ya estaba en la fila.
+  if (debeIrse()) { if (!quieto) despachar(metodo); return guardar(); }
   await vigilarConexiones(ahora);
   if (quieto) return guardar();
   publicarPermisos(ahora);
   revisarVersion(ahora);
+  if (debeIrse()) return guardar(); // el servidor acaba de cambiar de versión: esta pasada ya no empieza nada
   if (repartiendo) return guardar(); // el cartero está repartiendo: esta pasada no revisa ni despierta a nadie
 
   const rutinas = leerRutinas(AGENTES, metodo);
@@ -687,12 +771,15 @@ else if (orden === 'avisar-prueba') {
   console.log('El aviso de prueba salió.');
 }
 else if (orden === 'encender') {
-  const otro = leer(en('motor.json'));
-  if (otro && otro.pid !== process.pid && vive(otro.pid)) { console.log('Ya hay un motor encendido en esta computadora.'); process.exit(0); }
+  // Si ya hay un motor vivo, este se cierra; salvo que venga a relevarlo, con la marca que ese motor dejó.
+  const otro = leer(en('motor.json')), releva = opcion('releva'), propia = versionPropia(AQUI, inst);
+  const loReleva = !!(otro && otro.relevo && releva && otro.relevo.marca === releva);
+  if (otro && otro.pid !== process.pid && vive(otro.pid) && !loReleva) { console.log('Ya hay un motor encendido en esta computadora.'); process.exit(0); }
   escribir(en('motor.json'), { pid: process.pid, desde: new Date().toISOString() });
-  anotar('motor', 'se encendió');
+  anotar('motor', 'se encendió', [propia ? `con Khala ${propia}` : '', loReleva ? `tomó el relevo del motor que corría con la ${otro.relevo.de}` : ''].filter(Boolean).join(': '));
   for (;;) {
     try { await pasada(); } catch (err) { anotar('motor', 'error del motor', err.message); }
-    await new Promise((r) => setTimeout(r, 60000 - (Date.now() % 60000)));
+    try { await relevarse(); } catch (err) { anotar('motor', 'error del motor al relevarse', err.message); }
+    await new Promise((r) => setTimeout(r, PASO || 60000 - (Date.now() % 60000)));
   }
 } else fallar('uso: motor.mjs encender | vuelta | tabla | bitacora [--dia] | pausar | reanudar | reactivar <agente>/<rutina> | ahora <agente>/<rutina> | avisar-prueba');

@@ -11,10 +11,12 @@
 // (carpeta base/ del paquete): primero sistema-gobernanza, con el archivo de permisos inicial, y después
 // area-empresa, el cerebro de toda la empresa, con el directorio de agentes. Salta la que ya existe.
 //
-// «paquetes» pone al día lo que cada agente declara que usa, después de publicar una versión. Hace dos cosas:
-// cambia el nombre del paquete «khala», que desde la 0.2.0 se llama «core», y le agrega a cada agente las
-// conexiones que le tocan: las que la empresa publicó y ese agente tiene permiso de usar. Sube
-// solo ese archivo e instala lo nuevo. Se corre en el servidor. No toca nada más de cada agente.
+// «paquetes» pone al día los ajustes de cada agente (.claude/settings.json), después de publicar una versión o de
+// cambiar las conexiones de la empresa. Cambia el nombre del paquete «khala», que desde la 0.2.0 se llama «core»;
+// le agrega a cada agente las conexiones que le tocan, las que la empresa tiene y ese agente puede usar; apaga la
+// conexión automática al control remoto en el agente que no dice nada de eso; y, en la forma nueva, quita el
+// origen de paquetes de antes. Sube solo ese archivo e instala lo nuevo. Además quita de lo que Claude tiene
+// anotado en esta computadora el paquete de nombre anterior. Se corre en el servidor. No toca nada más del agente.
 //
 // «mudar-mensajes» les pone a los agentes que ya existen el nombre de ahora de sus dos carpetas de mensajes:
 // `brain/bandeja` pasa a `brain/mensajes-entrada` y `brain/salida` a `brain/mensajes-salida`. Guarda el cambio
@@ -53,7 +55,8 @@ const informe = [];
 const bien = (t) => informe.push('  bien   ' + t);
 const haria = (t) => { if (simular) informe.push('  haría  ' + t); return !simular; };
 
-const correr = (exe, args, opts = {}) => { const r = spawnSync(exe, args, { encoding: 'utf8', windowsHide: true, timeout: 180000, ...opts }); return { ok: r.status === 0, salida: (r.stdout || '').trim(), error: (r.stderr || '').trim() }; };
+// Las pruebas ponen un Claude de mentira escrito en .mjs: ese se corre con Node.
+const correr = (exe, args, opts = {}) => { const [e, a] = /\.mjs$/i.test(exe) ? [process.execPath, [exe, ...args]] : [exe, args]; const r = spawnSync(e, a, { encoding: 'utf8', windowsHide: true, timeout: 180000, ...opts }); return { ok: r.status === 0, salida: (r.stdout || '').trim(), error: (r.stderr || '').trim() }; };
 function buscar(nombre, otros) { const w = correr('where', [nombre]); if (w.ok && w.salida) { const l = w.salida.split(/\r?\n/); return l.find((x) => /\.(exe|cmd)$/i.test(x)) || l[0]; } return otros.find((p) => p && fs.existsSync(p)) || null; }
 const exigir = (r, que) => { if (!r.ok) fallar(`${que}: ${(r.error || r.salida).split('\n').pop()}`); return r; };
 
@@ -82,12 +85,18 @@ function principal() {
   }
 }
 
-// El paquete «khala» pasó a llamarse «core» en la versión 0.2.0. Cada agente declara sus paquetes en su
-// .claude/settings.json: aquí se cambia ese nombre, se sube solo ese archivo y se instala el paquete nuevo.
+// La forma nueva de una instalación, desde la 0.3.0: la configuración de la empresa está en khala\instalacion.
+const formaNueva = (inst) => fs.existsSync(path.join(inst.raiz, 'khala', 'instalacion', 'khala.json'));
+
+// Pone al día los ajustes de cada agente. Cada agente declara sus paquetes en su .claude/settings.json: aquí se
+// cambia el nombre del paquete «khala», que pasó a llamarse «core» en la 0.2.0, se agregan las conexiones que le
+// tocan, se apaga la conexión automática al control remoto y, en la forma nueva, se quita el origen de paquetes
+// de antes. Se sube solo ese archivo y se instala lo nuevo.
 function renombrados(inst) {
-  const agentes = path.join(inst.raiz, 'agentes'), viejo = `khala@${inst.sistema}`, nuevo = `core@${inst.sistema}`;
-  // Las conexiones que la empresa tiene publicadas: lo que hay en su carpeta de instalación además del cerebro y el núcleo.
-  const publicados = path.join(inst.raiz, 'instalacion', 'paquetes');
+  const agentes = path.join(inst.raiz, 'agentes'), viejo = `khala@${inst.sistema}`, nuevo = `core@${inst.sistema}`, nueva = formaNueva(inst);
+  // Las conexiones de la empresa: en la forma nueva, su carpeta conexiones\; en la de antes, lo que publicó en su
+  // carpeta de instalación además del cerebro y el núcleo.
+  const publicados = nueva ? path.join(inst.raiz, 'conexiones') : path.join(inst.raiz, 'instalacion', 'paquetes');
   // Solo las que un agente usa por sí mismo: las que traen un servidor de herramientas. Una conexión que solo corre
   // en el servidor, como un lector que alimenta a un revisor, no se le instala a ningún agente.
   const conexiones = fs.existsSync(publicados) ? fs.readdirSync(publicados).filter((m) => !['brain', 'core'].includes(m) && fs.existsSync(path.join(publicados, m, '.claude-plugin', 'plugin.json')) && fs.existsSync(path.join(publicados, m, '.mcp.json'))).sort() : [];
@@ -101,14 +110,21 @@ function renombrados(inst) {
     const tiene = s.enabledPlugins || {}, renombra = viejo in tiene;
     // Una conexión le toca al agente que ya trae el núcleo y tiene permiso de usarla.
     const faltan = renombra || nuevo in tiene ? conexiones.filter((m) => !(`${m}@${inst.sistema}` in tiene) && leToca(m, a)).map((m) => `${m}@${inst.sistema}`) : [];
-    if (!renombra && !faltan.length) continue;
+    // El control remoto: se apaga en el agente que no dice nada. Al que lo tiene encendido a propósito no se le cambia.
+    const sinRemoto = s.remoteControlAtStartup === undefined;
+    if (s.remoteControlAtStartup === true) informe.push(`  aviso  ${a}: sus sesiones se conectan solas al control remoto, porque su archivo de ajustes lo dice. No se cambia`);
+    // El origen de paquetes de antes: el repositorio de instalación. En la forma nueva ya no se usa.
+    const deAntes = ((((s.extraKnownMarketplaces || {})[inst.sistema] || {}).source || {}).url || ''), origenViejo = nueva && /-instalacion\.git$/.test(deAntes);
+    if (!renombra && !faltan.length && !sinRemoto && !origenViejo) continue;
     tocados++;
-    const que = [renombra ? `cambiar ${viejo} por ${nuevo}` : '', faltan.length ? `agregar ${faltan.join(' y ')}` : ''].filter(Boolean).join(' y ');
-    if (!haria(`${a}: ${que}, subirlo e instalar`)) continue;
-    s.enabledPlugins = Object.fromEntries([...Object.entries(tiene).map(([k, v]) => [k === viejo ? nuevo : k, v]), ...faltan.map((p) => [p, true])]);
+    const que = [renombra ? `cambiar ${viejo} por ${nuevo}` : '', faltan.length ? `agregar ${faltan.join(' y ')}` : '', sinRemoto ? 'apagar la conexión automática al control remoto' : '', origenViejo ? 'quitar el origen de paquetes de antes' : ''].filter(Boolean).join(', ');
+    if (!haria(`${a}: ${que}, y subirlo`)) continue;
+    if (renombra || faltan.length) s.enabledPlugins = Object.fromEntries([...Object.entries(tiene).map(([k, v]) => [k === viejo ? nuevo : k, v]), ...faltan.map((p) => [p, true])]);
+    if (sinRemoto) s.remoteControlAtStartup = false;
+    if (origenViejo) { delete s.extraKnownMarketplaces[inst.sistema]; if (!Object.keys(s.extraKnownMarketplaces).length) delete s.extraKnownMarketplaces; }
     fs.writeFileSync(archivoAjustes, JSON.stringify(s, null, 2) + '\n');
     // Solo ese archivo: lo demás que el agente tenga sin guardar no es de este cambio.
-    const guardado = correr('git', ['commit', '--quiet', '-m', 'Paquetes de Khala: ' + que, '--', '.claude/settings.json'], { cwd: dir });
+    const guardado = correr('git', ['commit', '--quiet', '-m', 'Ajustes de Khala: ' + que, '--', '.claude/settings.json'], { cwd: dir });
     const subido = guardado.ok && correr('git', ['pull', '--quiet', '--rebase', '--autostash'], { cwd: dir }).ok && correr('git', ['push', '--quiet'], { cwd: dir }).ok;
     const fallas = subido ? [] : ['no se pudo guardar y subir el cambio'];
     for (const p of [renombra ? nuevo : null, ...faltan].filter(Boolean)) {
@@ -118,7 +134,27 @@ function renombrados(inst) {
     correr('git', ['checkout', '--', '.claude/settings.json'], { cwd: dir });
     fallas.length ? informe.push(`  FALTA  ${a}: ` + fallas.join('; ')) : bien(`${a}: ${que}`);
   }
-  if (!tocados) bien('ningún agente tiene nada que poner al día');
+  if (!tocados) bien('ningún agente tiene nada que poner al día en sus ajustes');
+
+  // Lo que Claude tiene anotado en esta computadora del paquete de nombre anterior. Ningún agente lo pide ya, así
+  // que no se carga, pero queda en la lista de cada agente. Se quita agente por agente: quitar el paquete de un
+  // agente no toca los demás paquetes de ese agente ni sus ajustes (probado el 11-dic-2026 con Claude 2.1.345).
+  const claudeParaVer = claude || (simular ? buscarClaude() : null);
+  if (!claudeParaVer) return;
+  const lista = correr(claudeParaVer, ['plugin', 'list', '--json']);
+  let anotados = []; try { anotados = JSON.parse(lista.salida); } catch { /* un Claude que no da la lista: no se quita nada */ }
+  const sobran = (Array.isArray(anotados) ? anotados : []).filter((p) => p.id === viejo && p.scope === 'project' && p.projectPath && fs.existsSync(path.join(p.projectPath, '.claude', 'settings.json')) && path.dirname(path.resolve(p.projectPath)).toLowerCase() === path.resolve(agentes).toLowerCase());
+  for (const p of sobran) {
+    const a = path.basename(p.projectPath);
+    // Si el agente todavía lo pide en sus ajustes, no se toca: primero tiene que pasar a «core».
+    let pide = false; try { pide = viejo in (JSON.parse(fs.readFileSync(path.join(p.projectPath, '.claude', 'settings.json'), 'utf8')).enabledPlugins || {}); } catch { /* sin ajustes */ }
+    if (pide) continue;
+    if (!haria(`${a}: quitar de Claude el paquete de nombre anterior, ${viejo} ${p.version || ''}`.trim())) continue;
+    const r = correr(claudeParaVer, ['plugin', 'uninstall', viejo, '--scope', 'project'], { cwd: p.projectPath });
+    r.ok ? bien(`${a}: quitado de Claude el paquete de nombre anterior, ${viejo}`) : informe.push(`  FALTA  ${a}: no se pudo quitar ${viejo}: ${(r.error || r.salida).split('\n').pop()}`);
+    // Claude reescribe el archivo de ajustes con otro fin de línea: se deja como lo bajó git si no cambió nada más.
+    if (correr('git', ['diff', '--quiet', '--ignore-cr-at-eol', '--', '.claude/settings.json'], { cwd: p.projectPath }).ok) correr('git', ['checkout', '--', '.claude/settings.json'], { cwd: p.projectPath });
+  }
 }
 
 // Las dos carpetas de mensajes del cerebro cambiaron de nombre el 9-dic-2026. Un agente que ya existe sigue con
@@ -257,7 +293,10 @@ function crear(inst, d, extra = {}) {
     'AGENTS.md': `# ${d.nombre}\n\nResponde siempre en español.\n\n## Quién eres\n\n${d.quien}\n\n## Para quién trabajas\n\n${d.paraQuien}\n\n## Cómo trabajas\n\n${d.como.map((x) => '- ' + x).join('\n')}\n\n## Qué no haces\n\n${d.noHace.map((x) => '- ' + x).join('\n')}\n`,
     'CLAUDE.md': '@AGENTS.md\n',
     '.gitignore': '.claude/settings.local.json\nThumbs.db\ndesktop.ini\n.DS_Store\n',
-    '.claude/settings.json': JSON.stringify({ enabledPlugins: Object.fromEntries(paquetes.map((p) => [`${p}@${sistema}`, true])), extraKnownMarketplaces: { [sistema]: { source: { source: 'git', url: `https://github.com/${org}/${sistema}-instalacion.git` } } } }, null, 2) + '\n',
+    // remoteControlAtStartup en false: las sesiones del agente no se conectan solas al control remoto de la
+    // aplicación de Claude, así que no aparecen en otra computadora que use la misma cuenta de Claude. Quien
+    // necesite manejar una desde otra computadora lo enciende en esa sesión. Paul lo decidió el 11-dic-2026.
+    '.claude/settings.json': JSON.stringify({ remoteControlAtStartup: false, enabledPlugins: Object.fromEntries(paquetes.map((p) => [`${p}@${sistema}`, true])), ...(formaNueva(inst) ? {} : { extraKnownMarketplaces: { [sistema]: { source: { source: 'git', url: `https://github.com/${org}/${sistema}-instalacion.git` } } } }) }, null, 2) + '\n',
     'brain/CEREBRO.md': `---\nformato: 1\ncerebro: ${d.nombre}\nclase: ${d.clase}\npuede_leer: ${lista(d.cerebro.puede_leer)}\n` + (d.cerebro.puede_consultar ? `puede_consultar: ${lista(d.cerebro.puede_consultar)}\n` : '') + `recibe_de: ${lista(d.cerebro.recibe_de)}\n---\n\n# ${d.cerebro.titulo}\n\n${d.cerebro.guarda}\n\nNo guarda:\n\n${(d.cerebro.noGuarda || []).map((x) => '- ' + x).join('\n')}\n`,
     'brain/index.md': `# Índice de ${d.nombre}\n\nGenerado por el paquete \`brain\`. No se edita a mano.\n`,
     'brain/pruebas/preguntas.md': `# Preguntas de control de ${d.nombre}\n\nUna pregunta por línea, con su respuesta esperada: \`- ¿Pregunta? → Respuesta.\`\n`,

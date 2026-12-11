@@ -108,7 +108,9 @@ function computadora() {
   //    empresa bajan a conexiones\; y la versión aprobada de Khala, a khala\versiones. Lo hace actualizar.mjs.
   const copia = path.join(raiz, 'khala', 'instalacion'), ultima = (t) => String(t || '').trim().split(/\r?\n/).pop();
   const subOrden = (o) => {
-    const r = correr(process.execPath, [path.join(AQUI, 'actualizar.mjs'), o, '--instalacion', raiz], { env: { ...process.env, CLAUDE_PROJECT_DIR: '', KHALA_AGENTE: '' }, timeout: 600000 });
+    // Una hora: «usar» le pone a cada agente sus paquetes, uno por uno. En la primera instalación de verdad, 34
+    // agentes con cuatro paquetes tardaron seis minutos, y el límite de antes eran diez.
+    const r = correr(process.execPath, [path.join(AQUI, 'actualizar.mjs'), o, '--instalacion', raiz], { env: { ...process.env, CLAUDE_PROJECT_DIR: '', KHALA_AGENTE: '' }, timeout: 3600000 });
     for (const l of r.salida.split(/\r?\n/)) if (/^ {2}(bien|aviso|FALTA|haría) /.test(l)) informe.push(l);
     if (!r.ok) { if (r.error) falta(ultima(r.error).replace(/^actualizar: /, '')); faltas++; }
   };
@@ -196,6 +198,10 @@ function computadora() {
   // 6, en la forma nueva: Claude pasa a cargar los paquetes desde la versión bajada, en cada agente.
   if (nueva && haria('hacer que Claude cargue los paquetes de cada agente desde la versión bajada')) subOrden('usar');
 
+  // Si la empresa exige la cuenta de Google, el último paso lo hace la persona en el navegador: se le avisa desde
+  // ahora, para que no la sorprenda después de recibir las llaves.
+  try { if ((JSON.parse(fs.readFileSync(path.join(nueva ? copia : raiz, 'khala.json'), 'utf8')).identidad || {}).google) aviso('después de recibir las llaves queda un paso que hace la persona, en el navegador: entrar con su cuenta de Google de la empresa. Conviene tenerla a mano'); } catch { /* sin configuración a la vista: no se avisa */ }
+
   // 7. El pedido de llaves
   if (faltas || simular) return;
   const par = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
@@ -269,7 +275,9 @@ async function recibir(inst) {
   // La identidad: lo que la instalación exige para usar los agentes.
   if (inst.todo.identidad) {
     const r = correr(process.execPath, [path.join(AQUI, 'identidad.mjs'), 'ver']);
-    r.ok ? bien(r.salida.replace(/^Bien: /, 'identidad: ')) : (falta(r.salida + ((inst.todo.identidad.google && /Google/.test(r.salida)) ? `  →  La persona corre: node "${path.join(AQUI, 'google-entrar.mjs')}"` : '')), faltas++);
+    // La orden para entrar con Google va con el arranque estable, que no lleva el número de versión en la ruta.
+    const estable = path.join(inst.raiz, 'khala', 'arrancar.mjs'), entrar = fs.existsSync(estable) ? `node "${estable}" google-entrar` : `node "${path.join(AQUI, 'google-entrar.mjs')}"`;
+    r.ok ? bien(r.salida.replace(/^Bien: /, 'identidad: ')) : (falta(r.salida + ((inst.todo.identidad.google && /Google/.test(r.salida)) ? `  →  Las llaves ya quedaron guardadas: este paso es aparte y lo hace la persona, en el navegador. Parada en ${inst.raiz}, corre: ${entrar}   Tiene 10 minutos desde que se abre el enlace. Si su cuenta de la empresa está en otro perfil de Chrome, copia el enlace y lo abre ahí.` : '')), faltas++);
   }
 }
 
