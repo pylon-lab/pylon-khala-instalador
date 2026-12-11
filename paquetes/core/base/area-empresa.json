@@ -30,7 +30,7 @@
   },
   "escribe": ["gerencia"],
   "lee": ["todos"],
-  "paquetes": ["brain"],
+  "paquetes": ["brain", "core"],
   "archivos": {
     "brain/paginas/guias/directorio-de-agentes.md": "area-empresa/directorio-de-agentes.md"
   }

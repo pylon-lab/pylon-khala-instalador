@@ -10,6 +10,17 @@
 //   2. Baja esa versión del instalador de Khala y compara la huella, que es el commit exacto que se aprobó. Si
 //      no coincide, no corre nada.
 //   3. Corre el instalador de esa versión (paquetes\core\programa\instalar.mjs computadora) con lo que recibió.
+//
+// El servidor de una empresa nueva se instala con la misma orden y la palabra --servidor:
+//
+//   … node "$env:TEMP\khala-instalador\instalar.mjs" --servidor --organizacion <organización> --sistema <sistema> --correo <correo> --nombre "<Nombre Apellido>"
+//
+// Una empresa nueva todavía no aprobó ninguna versión: no hay nada que bajar ni que comprobar, y corre el
+// instalador que viene aquí mismo (paquetes\core\programa\instalar.mjs servidor), que es el de la última versión
+// publicada. Él anota esa versión como la aprobada por la empresa, con su huella. La corre una persona de
+// gerencia, dueña de la organización de GitHub, que ya tiene que existir. Si la empresa ya aprobó una versión,
+// --servidor baja esa y corre su instalador, que no toca una empresa ya instalada salvo en su propio servidor.
+//
 // Todo lo demás (--raiz, --simular) se le pasa tal cual. Hace falta Node 18 o superior, git, y que la persona
 // ya haya conectado su cuenta de GitHub en esta computadora: gh auth login, y después gh auth setup-git.
 // Este archivo solo baja y comprueba; no cambia nada en la computadora. Las pruebas ponen los repositorios de
@@ -18,12 +29,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const fallar = (t) => { console.error('instalar: ' + t); process.exit(1); };
-const args = process.argv.slice(2);
+const servidor = process.argv.includes('--servidor'), args = process.argv.slice(2).filter((x) => x !== '--servidor');
 const opcion = (n) => { const i = args.indexOf('--' + n); return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : undefined; };
 const organizacion = opcion('organizacion'), sistema = opcion('sistema');
-if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(organizacion || '') || !/^[a-z0-9][a-z0-9._-]*$/.test(sistema || '')) fallar('uso: instalar.mjs --organizacion <organización de GitHub> --sistema <nombre> [--correo <correo> --nombre "<Nombre Apellido>"] [--raiz <carpeta>] [--simular]');
+if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(organizacion || '') || !/^[a-z0-9][a-z0-9._-]*$/.test(sistema || '')) fallar('uso: instalar.mjs [--servidor] --organizacion <organización de GitHub> --sistema <nombre> [--correo <correo> --nombre "<Nombre Apellido>"] [--raiz <carpeta>] [--simular]');
 if (Number(process.versions.node.split('.')[0]) < 18) fallar(`hace falta Node 18 o superior (hay ${process.versions.node}).`);
 
 const ORIGEN = 'https://github.com/pylon-lab/pylon-khala-instalador.git';
@@ -36,13 +48,26 @@ const paso = fs.mkdtempSync(path.join(os.tmpdir(), 'khala-instalar-'));
 const limpiar = () => { try { fs.rmSync(paso, { recursive: true, force: true, maxRetries: 3 }); } catch { /* queda en la carpeta temporal */ } };
 const salir = (t) => { limpiar(); fallar(t); };
 
+// El instalador que viene con este archivo: el de la última versión publicada. Solo lo usa una empresa nueva.
+const AQUI = path.dirname(fileURLToPath(import.meta.url));
+const propio = [path.join(AQUI, 'paquetes'), path.join(AQUI, '..', 'paquetes')].map((p) => path.join(p, 'core', 'programa', 'instalar.mjs')).find((p) => fs.existsSync(p));
+function empresaNueva(porque) {
+  if (!propio) salir('este instalador no trae sus paquetes: bájalo de nuevo.');
+  console.log(`${porque} Sigue el instalador del servidor, con la última versión publicada de Khala:\n`);
+  const r = spawnSync(process.execPath, [propio, 'servidor', ...args], { stdio: 'inherit', windowsHide: true });
+  limpiar();
+  process.exit(r.status === null ? 1 : r.status);
+}
+
 // 1. La configuración de la empresa.
 const repo = ['instalacion', `${sistema}-instalacion`].find((r) => git(['clone', '--quiet', '--depth', '1', `${GITHUB}/${organizacion}/${r}.git`, path.join(paso, 'empresa')]).ok);
+if (!repo && servidor) empresaNueva(`${organizacion} todavía no tiene su repositorio de instalación: es una empresa nueva.`);
 if (!repo) salir(`esta computadora no puede leer ${organizacion}/instalacion ni ${organizacion}/${sistema}-instalacion. O la persona no conectó su cuenta de GitHub (gh auth login, y después gh auth setup-git), o no aceptó la invitación a la organización, o gerencia no la puso en un equipo.`);
 let conf;
 try { conf = JSON.parse(fs.readFileSync(path.join(paso, 'empresa', 'khala.json'), 'utf8')); } catch { salir(`${organizacion}/${repo} no trae un khala.json que se pueda leer.`); }
 if (conf.sistema !== sistema) salir(`${organizacion}/${repo} es del sistema «${conf.sistema}», no de «${sistema}».`);
 const k = conf.khala || {};
+if (!k.version && servidor) empresaNueva(`${organizacion} tiene su repositorio de instalación y todavía no aprobó una versión de Khala: la instalación de su servidor quedó a medias.`);
 if (!k.version) salir(`${sistema} todavía no aprobó una versión de Khala en ${organizacion}/${repo}: se instala con la forma anterior, que explica el README de ese repositorio. La versión la aprueba gobernanza, con gerencia: actualizar.mjs aprobar <versión>.`);
 if (!/^\d+\.\d+\.\d+$/.test(k.version) || !/^[0-9a-f]{40}$/.test(k.huella || '')) salir(`la versión aprobada está mal anotada en ${organizacion}/${repo}: se anota con «actualizar.mjs aprobar», no a mano.`);
 
@@ -57,6 +82,6 @@ if (!fs.existsSync(programa)) salir(`Khala ${k.version} no trae su instalador ($
 console.log(`Khala ${k.version}, la versión que aprobó ${sistema}, bajada y con la huella comprobada. Sigue su instalador:\n`);
 
 // 3. El instalador de esa versión hace el resto.
-const r = spawnSync(process.execPath, [programa, 'computadora', ...args], { stdio: 'inherit', windowsHide: true });
+const r = spawnSync(process.execPath, [programa, servidor ? 'servidor' : 'computadora', ...args], { stdio: 'inherit', windowsHide: true });
 limpiar();
 process.exit(r.status === null ? 1 : r.status);

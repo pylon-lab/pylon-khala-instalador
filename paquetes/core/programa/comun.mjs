@@ -285,3 +285,40 @@ export function preguntarOculto(texto) {
     { encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'], env: { ...process.env, KHALA_PREGUNTA: texto } });
   return r.status === 0 ? (r.stdout || '').trim() : '';
 }
+
+// El README del repositorio «instalacion» de una empresa. Lo escriben «mudar.mjs repositorio», en una empresa que
+// ya existía, e «instalar.mjs servidor», en una empresa nueva. Por su primera línea se reconoce la próxima vez:
+// uno que no la tenga lo escribió otra persona u otro programa, y no se toca.
+export const MARCA_LEEME = '<!-- Escrito por «mudar.mjs repositorio» de Khala. No se edita a mano: la orden lo vuelve a escribir. -->';
+export const leemeDe = (sistema, org) => [
+  MARCA_LEEME,
+  `# Configuración de ${sistema}`,
+  '',
+  `Este repositorio guarda la configuración de ${sistema} para Khala, el sistema de agentes de la empresa. Es la`,
+  'misma en todas las computadoras: cada una tiene una copia en su carpeta `khala\\instalacion`.',
+  '',
+  '## Qué hay',
+  '',
+  'El archivo `khala.json` dice:',
+  '',
+  `- el nombre del sistema: \`${sistema}\`;`,
+  `- la organización de GitHub de la empresa: \`${org}\`;`,
+  '- la versión de Khala que la empresa aprobó, con su huella, en el bloque `khala`;',
+  '- lo demás que vale para toda la empresa.',
+  '',
+  'No guarda nada que sea de una sola computadora, ni ninguna llave.',
+  '',
+  '## No se edita a mano',
+  '',
+  '- La configuración se sube desde el servidor, con `node mudar.mjs repositorio`.',
+  '- La versión de Khala la aprueba gobernanza, con gerencia: `node actualizar.mjs aprobar <versión>`.',
+  '',
+  '## Cómo se instala una computadora nueva',
+  '',
+  'En PowerShell, en una sola línea. Antes, cambia `<correo>` y `<Nombre Apellido>` por los de la persona:',
+  '',
+  '```powershell',
+  `git clone --depth 1 https://github.com/pylon-lab/pylon-khala-instalador.git "$env:TEMP\\khala-instalador"; node "$env:TEMP\\khala-instalador\\instalar.mjs" --organizacion ${org} --sistema ${sistema} --correo <correo> --nombre "<Nombre Apellido>"`,
+  '```',
+  '',
+].join('\n');

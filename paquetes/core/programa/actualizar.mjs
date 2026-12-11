@@ -5,7 +5,8 @@
 //   node actualizar.mjs aprobar <versión> [--simular]    gobernanza, con gerencia: anota la versión aprobada y la sube
 //   node actualizar.mjs bajar [--simular]                esta computadora baja la versión aprobada y comprueba su huella
 //   node actualizar.mjs usar [--simular]                 Claude pasa a cargar los paquetes desde la versión bajada
-//   node actualizar.mjs al-dia [--simular]               bajar y usar, solo si la computadora no usa ya la aprobada
+//   node actualizar.mjs al-dia [--simular]               bajar y usar, solo si la computadora no usa ya la aprobada.
+//                                                        «usar» lo corre el programa de la versión recién bajada
 //   node actualizar.mjs revisar                          lo corre el gancho al abrir una sesión: avisa si hay versión nueva
 //
 // Corre desde la carpeta de la instalación o desde la de un agente; también acepta --instalacion <carpeta>.
@@ -255,7 +256,14 @@ function alDia() {
   bajar(true);
   if (faltas) return;
   if (simular) { informe.push(`  haría  hacer que Claude cargue Khala ${a.version} en cada agente`); return; }
-  usar();
+  // «usar» corre con el programa de la versión recién bajada, no con este: así sus correcciones valen desde el
+  // primer momento. En el primer cambio de versión de una empresa hubo que hacerlo a mano. Si la versión bajada no trae el programa,
+  // o es esta misma, corre el de aquí.
+  const nuevo = path.join(VERSIONES, a.version, 'paquetes', 'core', 'programa', 'actualizar.mjs');
+  if (!fs.existsSync(nuevo) || mismaCarpeta(nuevo, fileURLToPath(import.meta.url))) return usar();
+  const r = correr(process.execPath, [nuevo, 'usar', '--instalacion', inst.raiz], { timeout: 3600000 });
+  for (const l of r.salida.split(/\r?\n/).filter((x) => /^ {0,2}(bien|aviso|FALTA) {2,}/.test(x))) { informe.push('  ' + l.trimStart()); if (/^ {0,2}FALTA/.test(l)) faltas++; }
+  if (!r.ok && !faltas) falta(`el programa de Khala ${a.version} no pudo ponerla en uso: ${ultima(r.error || r.salida).replace(/^actualizar: /, '')}`);
 }
 
 // ---- revisar: lo corre el gancho al abrir una sesión, en la computadora de una persona ----

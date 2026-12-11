@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // La tarea programada de Windows que enciende, en el servidor de la empresa, lo que tiene que quedar encendido.
 //
-//   node tarea.mjs crear [--simular]     escribe khala\encender.vbs y crea (o actualiza) la tarea programada
+//   node tarea.mjs crear [--simular] [--encender]   escribe khala\encender.vbs y crea (o actualiza) la tarea
+//                                        programada. Con --encender, además la corre en el momento
 //   node tarea.mjs ver                   dice si la tarea existe, qué corre y si coincide con lo que debería
 //   node tarea.mjs quitar [--simular]    quita la tarea. No borra el .vbs ni apaga lo que está encendido
 //
@@ -264,7 +265,10 @@ function crear() {
       mal.length ? falta(`la tarea «${NOMBRE}» se creó, pero ${mal.join('; ')}`) : bien(`tarea programada ${hay ? 'actualizada' : 'creada'}: ${enPalabras(quien)}`);
     }
   }
-  if (!simular && !faltas) aviso(`lo que ya está encendido no se tocó. La tarea enciende lo que falte al iniciar sesión y cada diez minutos; para no esperar: schtasks /Run /TN "${NOMBRE}"`);
+  if (simular || faltas) return;
+  // Con --encender se corre la tarea ya: es lo que hace el instalador del servidor, para no esperar diez minutos.
+  if (args.includes('--encender')) { const r = programador(['/Run', '/TN', NOMBRE]); return r.ok ? bien('la tarea se corrió ahora: enciende lo que no estaba encendido') : falta(`no se pudo correr la tarea ahora: ${ultima(r.error || r.salida)}. Corre sola al iniciar sesión y cada diez minutos`); }
+  aviso(`lo que ya está encendido no se tocó. La tarea enciende lo que falte al iniciar sesión y cada diez minutos; para no esperar: schtasks /Run /TN "${NOMBRE}"`);
 }
 
 // ---- ver ----
@@ -298,7 +302,7 @@ function quitar() {
 }
 
 try {
-  if (!['crear', 'ver', 'quitar'].includes(orden)) fallar('uso: tarea.mjs crear [--simular]  ·  tarea.mjs ver  ·  tarea.mjs quitar [--simular]');
+  if (!['crear', 'ver', 'quitar'].includes(orden)) fallar('uso: tarea.mjs crear [--simular] [--encender]  ·  tarea.mjs ver  ·  tarea.mjs quitar [--simular]');
   situar();
   ({ crear, ver, quitar })[orden]();
   if (informe.length) console.log(informe.join('\n'));

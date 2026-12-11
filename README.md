@@ -4,8 +4,8 @@ Pylon Khala es un framework para armar el sistema de agentes de una empresa: qu�
 usar cada uno, cómo se comunican y qué corre solo. Este repositorio tiene las versiones listas para
 instalar. **No se edita a mano:** cada versión se publica desde el taller de Pylon.
 
-La versión publicada es **Khala 0.3.2**. Qué trae está en [VERSIONES.md](VERSIONES.md) y qué
-cambió, en [notas/0.3.2.md](notas/0.3.2.md).
+La versión publicada es **Khala 0.3.3**. Qué trae está en [VERSIONES.md](VERSIONES.md) y qué
+cambió, en [notas/0.3.3.md](notas/0.3.3.md).
 
 | Qué hay | Para qué |
 | --- | --- |
@@ -18,7 +18,7 @@ cambió, en [notas/0.3.2.md](notas/0.3.2.md).
 
 ## Versiones
 
-Cada versión lleva una etiqueta de git con su número, como `v0.3.2`. Khala lleva un solo número
+Cada versión lleva una etiqueta de git con su número, como `v0.3.3`. Khala lleva un solo número
 de versión para todos sus paquetes. Una empresa instala la versión que aprobó, no la última que exista.
 
 ## Instalar una computadora
@@ -32,6 +32,21 @@ git clone --depth 1 https://github.com/pylon-lab/pylon-khala-instalador.git "$en
 
 Lee en el repositorio de instalación de la empresa qué versión aprobó su gobernanza, baja esa versión, comprueba
 que sea exactamente la aprobada y corre su instalador.
+
+## Instalar el servidor de una empresa nueva
+
+La primera computadora de una empresa es su servidor. Lo instala una persona de gerencia, con la misma orden y
+la palabra `--servidor`. Antes hace falta que esa persona haya creado la organización de GitHub de la empresa
+(gratuita, en <https://github.com/account/organizations/new>) y tenga su cuenta conectada en esa computadora:
+
+```powershell
+git clone --depth 1 https://github.com/pylon-lab/pylon-khala-instalador.git "$env:TEMP\khala-instalador"; node "$env:TEMP\khala-instalador\instalar.mjs" --servidor --organizacion <organización> --sistema <sistema> --correo <correo> --nombre "<Nombre Apellido>"
+```
+
+Crea los dos repositorios privados de la empresa, `instalacion` y `conexiones`; anota esta versión como la
+aprobada; crea los dos agentes que toda empresa tiene, gobernanza y el cerebro de empresa; anota a esa persona
+en gerencia; y deja encendidos el motor de rutinas y el panel. Con `--simular` dice lo que haría y no cambia
+nada. Si la empresa ya está instalada, no toca nada.
 
 ## Qué no hay aquí
 

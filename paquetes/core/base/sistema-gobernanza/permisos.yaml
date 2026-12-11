@@ -9,6 +9,10 @@ personas:
 
 accesos:
   "area-empresa":  { escribe: [gerencia], lee: [todos] }
+  # Los dos repositorios de la empresa que no son agentes y que toda computadora baja: la configuración, con la
+  # versión de Khala aprobada, y las conexiones a las herramientas.
+  "instalacion":   { escribe: [gerencia], lee: [todos] }
+  "conexiones":    { escribe: [gerencia], lee: [todos] }
   "sistema-*":     { escribe: [gerencia] }
   "*":             { administra: [gerencia] }
 

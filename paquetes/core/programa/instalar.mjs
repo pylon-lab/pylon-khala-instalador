@@ -1,5 +1,19 @@
 #!/usr/bin/env node
-// Instala a una persona en su computadora. Son tres órdenes, que corren entre dos computadoras:
+// Instala el servidor de una empresa nueva, con una orden, y a cada persona en su computadora, con tres.
+//
+// El servidor de una empresa que todavía no tiene Khala:
+//
+//   En el servidor            node instalar.mjs servidor --organizacion <org> --sistema <nombre>
+//                                  [--raiz C:\<nombre>] [--correo <correo> --nombre "<Nombre Apellido>"] [--simular]
+//                             La corre una persona de gerencia, dueña de la organización de GitHub, que ya
+//                             existe. Deja el permiso base de la organización en «ninguno»; crea los dos
+//                             repositorios de la empresa, «instalacion» y «conexiones»; anota como aprobada la
+//                             versión de Khala de este instalador, la baja y la pone en uso; crea los dos agentes
+//                             que toda empresa tiene, sistema-gobernanza y area-empresa; anota a esa persona en
+//                             gerencia; escribe el método de las rutinas; y crea la tarea programada, que
+//                             enciende el motor y el panel. Si la empresa ya está instalada, no hace nada.
+//
+// Una persona en su computadora. Son tres órdenes, que corren entre dos computadoras:
 //
 //   En la computadora nueva   node instalar.mjs computadora --organizacion <org> --sistema <nombre>
 //                                  [--raiz C:\<nombre>] [--correo <correo> --nombre "<Nombre Apellido>"] [--simular]
@@ -24,7 +38,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { instalacion, nombreLimpio, personaDeGit, abrirLlave, guardarLlave, conexionDe, equiposConLlave } from './comun.mjs';
+import { instalacion, nombreLimpio, personaDeGit, abrirLlave, guardarLlave, conexionDe, equiposConLlave, leemeDe } from './comun.mjs';
 import { leerPermisos, derechosDe } from './panel-datos.mjs';
 
 class Falla extends Error {}
@@ -65,6 +79,33 @@ function buscarClaude() {
   return r.ok && r.salida ? r.salida.split(/\r?\n/).pop() : null;
 }
 
+// Las líneas del informe de otra orden, para sumarlas a este. La primera llega sin su sangría, porque la salida
+// se recorta: se le devuelve.
+const lineasDe = (salida) => salida.split(/\r?\n/).filter((l) => /^ {0,2}(bien|aviso|FALTA|haría) {2,}/.test(l)).map((l) => '  ' + l.trimStart());
+
+// Los programas que hacen falta en cualquier computadora. Devuelve dónde están, o null si falta alguno.
+function programas() {
+  const git = buscar('git'), gh = buscarGh(), claude = buscarClaude();
+  const nodo = Number(process.versions.node.split('.')[0]);
+  nodo >= 18 ? bien(`Node ${process.versions.node}`) : (falta(`Node 18 o superior (hay ${process.versions.node})`), faltas++);
+  git ? bien('git') : (falta('git. Instalar: winget install --id Git.Git -e --source winget'), faltas++);
+  gh ? bien('GitHub CLI') : (falta('GitHub CLI. Instalar: winget install --id GitHub.cli -e --source winget'), faltas++);
+  claude ? bien('Claude, en ' + claude) : (falta('no encuentro el ejecutable de Claude'), faltas++);
+  return git && gh && claude ? { git, gh, claude } : null;
+}
+// Con qué correo firma git en esta computadora: de ahí sale quién es la persona. Devuelve el correo que queda.
+function firmaDeGit(git, haria) {
+  const correo = (opcion('correo') || '').toLowerCase(), nombre = opcion('nombre');
+  const actual = correr(git, ['config', '--global', 'user.email']).salida.toLowerCase();
+  if (correo && correo !== actual) {
+    if (haria(`poner en git el correo ${correo}` + (actual ? ` (hoy dice ${actual})` : ''))) { correr(git, ['config', '--global', 'user.email', correo]); if (nombre) correr(git, ['config', '--global', 'user.name', nombre]); bien(`git firma como ${correo}`); }
+    return correo;
+  }
+  if (actual) bien(`git firma como ${actual}`);
+  else { falta('git no sabe quién es la persona. Repetir con --correo y --nombre'); faltas++; }
+  return actual;
+}
+
 // ---------- computadora ----------
 function computadora() {
   const organizacion = opcion('organizacion'), sistema = opcion('sistema');
@@ -75,13 +116,9 @@ function computadora() {
   const agentes = path.join(raiz, 'agentes');
 
   // 1. Programas
-  const git = buscar('git'), gh = buscarGh(), claude = buscarClaude();
-  const nodo = Number(process.versions.node.split('.')[0]);
-  nodo >= 18 ? bien(`Node ${process.versions.node}`) : (falta(`Node 18 o superior (hay ${process.versions.node})`), faltas++);
-  git ? bien('git') : (falta('git. Instalar: winget install --id Git.Git -e --source winget'), faltas++);
-  gh ? bien('GitHub CLI') : (falta('GitHub CLI. Instalar: winget install --id GitHub.cli -e --source winget'), faltas++);
-  claude ? bien('Claude, en ' + claude) : (falta('no encuentro el ejecutable de Claude'), faltas++);
-  if (!git || !gh || !claude) return;
+  const tiene_ = programas();
+  if (!tiene_) return;
+  const { git, gh, claude } = tiene_;
 
   // 2. Cuenta de GitHub. El inicio de sesión lo hace la persona.
   const yo = correr(gh, ['api', 'user', '--jq', '.login']);
@@ -94,12 +131,7 @@ function computadora() {
   bien(`lee ${organizacion}/${repoInstalacion}`);
 
   // 3. Quién es la persona
-  const correo = (opcion('correo') || '').toLowerCase(), nombre = opcion('nombre');
-  const actual = correr(git, ['config', '--global', 'user.email']).salida.toLowerCase();
-  if (correo && correo !== actual) {
-    if (haria(`poner en git el correo ${correo}` + (actual ? ` (hoy dice ${actual})` : ''))) { correr(git, ['config', '--global', 'user.email', correo]); if (nombre) correr(git, ['config', '--global', 'user.name', nombre]); bien(`git firma como ${correo}`); }
-  } else if (actual) bien(`git firma como ${actual}`);
-  else { falta('git no sabe quién es la persona. Repetir con --correo y --nombre'); faltas++; }
+  firmaDeGit(git, haria);
 
   // 4. La configuración de la empresa y de dónde salen los paquetes. Hay dos formas, y la decide la empresa:
   //    si su repositorio de instalación dice una versión aprobada de Khala («actualizar.mjs aprobar»), la
@@ -111,7 +143,7 @@ function computadora() {
     // Una hora: «usar» le pone a cada agente sus paquetes, uno por uno. En la primera instalación de verdad, 34
     // agentes con cuatro paquetes tardaron seis minutos, y el límite de antes eran diez.
     const r = correr(process.execPath, [path.join(AQUI, 'actualizar.mjs'), o, '--instalacion', raiz], { env: { ...process.env, CLAUDE_PROJECT_DIR: '', KHALA_AGENTE: '' }, timeout: 3600000 });
-    for (const l of r.salida.split(/\r?\n/)) if (/^ {2}(bien|aviso|FALTA|haría) /.test(l)) informe.push(l);
+    for (const l of lineasDe(r.salida)) informe.push(l);
     if (!r.ok) { if (r.error) falta(ultima(r.error).replace(/^actualizar: /, '')); faltas++; }
   };
   let nueva = fs.existsSync(path.join(copia, '.git'));
@@ -210,6 +242,184 @@ function computadora() {
   const quien = correr(git, ['config', '--global', 'user.email']).salida.toLowerCase();
   return ['', 'PEDIDO DE LLAVES', 'computadora: ' + os.hostname(), 'persona: ' + (nombreLimpio(quien.split('@')[0]) || '(sin correo)'), 'codigo: ' + codigoDe(der), 'publica: ' + der.toString('base64')].join('\n');
 }
+
+// ---------- servidor (una empresa nueva) ----------
+// Arma el servidor de una empresa que todavía no tiene Khala. Cada paso mira antes si ya está hecho, así que la
+// orden se puede repetir después de resolver una falta. Lo que crea en GitHub es privado.
+// Las pruebas ponen el instalador de Khala de mentira en KHALA_INSTALADOR.
+function servidor() {
+  const organizacion = opcion('organizacion'), sistema = opcion('sistema');
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(organizacion || '') || !nombreLimpio(sistema || '')) fallar('uso: instalar.mjs servidor --organizacion <organización de GitHub> --sistema <nombre> [--raiz <carpeta>] [--correo <correo> --nombre "<Nombre Apellido>"] [--simular]');
+  const raiz = path.resolve(opcion('raiz') || path.join(path.parse(process.cwd()).root, sistema));
+  const simular = tiene('simular');
+  const haria = (t) => { if (simular) informe.push('  haría  ' + t); return !simular; };
+  const ultima = (t) => String(t || '').trim().split(/\r?\n/).pop();
+  const leer = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+  const poner = (f, texto) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, texto); };
+  const KHALA = path.join(raiz, 'khala'), copia = path.join(KHALA, 'instalacion'), propia = path.join(KHALA, 'esta-computadora.json');
+  const dirConexiones = path.join(raiz, 'conexiones'), agentes = path.join(raiz, 'agentes');
+
+  // 1. Programas
+  const hay = programas();
+  if (!hay) return;
+  const { git, gh } = hay;
+
+  // 2. La cuenta de GitHub: tiene que ser dueña de la organización, que ya existe. Una organización no se crea
+  //    con un programa: la crea una persona, en la página de GitHub.
+  const yo = correr(gh, ['api', 'user', '--jq', '.login']);
+  if (!yo.ok) { falta('esta computadora no tiene una cuenta de GitHub conectada. La persona corre: gh auth login --hostname github.com --git-protocol https --web   y después: gh auth setup-git'); faltas++; return; }
+  bien(`cuenta de GitHub activa: ${yo.salida}`);
+  const rol = correr(gh, ['api', `user/memberships/orgs/${organizacion}`, '--jq', '.role']);
+  if (!rol.ok) { falta(`la cuenta ${yo.salida} no es de la organización ${organizacion} de GitHub, o esa organización no existe. La crea una persona de gerencia, en el plan gratuito, en https://github.com/account/organizations/new, y con esa misma cuenta se corre esta orden`); faltas++; return; }
+  if (rol.salida !== 'admin') { falta(`la cuenta ${yo.salida} está en la organización ${organizacion}, pero no es su dueña. El servidor lo instala una persona de gerencia que sea dueña de la organización`); faltas++; return; }
+  bien(`${yo.salida} es dueña de la organización ${organizacion}`);
+  // El permiso base en «ninguno»: nadie ve un repositorio que no le hayan dado a su equipo.
+  const base = correr(gh, ['api', `orgs/${organizacion}`, '--jq', '.default_repository_permission']);
+  if (base.ok && base.salida === 'none') bien('en la organización nadie ve un repositorio que no le toque: su permiso base es «ninguno»');
+  else if (haria(`poner en «ninguno» el permiso base de la organización${base.ok ? ` (hoy es «${base.salida}»)` : ''}: así nadie ve un repositorio que no le hayan dado a su equipo`)) {
+    const r = correr(gh, ['api', '-X', 'PATCH', `orgs/${organizacion}`, '-f', 'default_repository_permission=none', '--silent']);
+    r.ok ? bien('permiso base de la organización puesto en «ninguno»') : (falta('no se pudo poner en «ninguno» el permiso base de la organización: ' + ultima(r.error || r.salida) + '. Si GitHub dice que a la sesión le falta permiso, la persona lo amplía con: gh auth refresh --hostname github.com --scopes admin:org   y repite la orden. No se creó nada'), faltas++);
+  }
+
+  // 3. Quién es la persona: la primera de gerencia.
+  const correo = firmaDeGit(git, haria);
+
+  // 4. ¿La empresa ya está instalada? Esta orden es para la primera vez, o para repetirla en este mismo servidor.
+  const lee = (repo) => correr(git, ['ls-remote', '--exit-code', enGitHub(organizacion, repo), 'HEAD'], { env: SIN_PREGUNTAR, timeout: 30000 }).ok;
+  const yaServidor = (leer(propia) || {}).servidor === true;
+  const existente = ['instalacion', `${sistema}-instalacion`].find(lee);
+  if (existente && !yaServidor) { falta(`${organizacion} ya tiene su repositorio «${existente}»: la empresa ya está instalada, y esta computadora no es su servidor. Para la computadora de una persona se usa la misma orden sin --servidor. Reemplazar un servidor que se perdió todavía no lo hace el instalador`); faltas++; return; }
+  if (fs.existsSync(path.join(raiz, 'khala.json'))) { falta(`${raiz} ya tiene una instalación con la forma de antes. Se muda con mudar.mjs; esta orden es para una empresa nueva`); faltas++; return; }
+  if (faltas) return;
+
+  // Guarda lo que hay en una carpeta y lo sube a un repositorio privado nuevo de la organización.
+  const crearRepositorio = (nombre, dir, descripcion) => {
+    const g = (...a) => correr(git, a, { cwd: dir, env: SIN_PREGUNTAR });
+    if (!fs.existsSync(path.join(dir, '.git')) && !g('init', '--quiet', '-b', 'main').ok) return 'no se pudo preparar la carpeta con git';
+    g('add', '-A');
+    if (!g('rev-parse', '--verify', '--quiet', 'HEAD').ok) { const c = g('commit', '--quiet', '-m', descripcion); if (!c.ok) return ultima(c.error || c.salida); }
+    const r = correr(gh, ['repo', 'create', `${organizacion}/${nombre}`, '--private', '--description', descripcion, '--source', dir, '--push']);
+    return r.ok ? '' : ultima(r.error || r.salida);
+  };
+
+  // 5. Esta computadora es el servidor. Se anota antes de crear nada en GitHub: si la orden se corta, al
+  //    repetirla se reconoce a sí misma.
+  if (yaServidor) bien('esta computadora ya está anotada como el servidor');
+  else if (haria(`crear ${raiz} y anotar que esta computadora es el servidor`)) {
+    poner(propia, JSON.stringify({ servidor: true, llaves: 'llaves' }, null, 2) + '\n');
+    for (const d of [agentes, path.join(raiz, 'llaves')]) fs.mkdirSync(d, { recursive: true });
+    bien(`${raiz} creada; esta computadora queda anotada como el servidor`);
+  }
+
+  // 6. La configuración de la empresa: su repositorio «instalacion».
+  if (existente) bien(`la configuración de la empresa ya está en ${organizacion}/${existente}`);
+  else if (haria(`crear el repositorio privado ${organizacion}/instalacion, con la configuración de la empresa, y dejar su copia en ${copia}`)) {
+    if (!fs.existsSync(path.join(copia, 'khala.json'))) {
+      const origen = process.env.KHALA_INSTALADOR;
+      poner(path.join(copia, 'khala.json'), JSON.stringify({ sistema, organizacion, ...(origen ? { khala: { origen } } : {}) }, null, 2) + '\n');
+      poner(path.join(copia, 'README.md'), leemeDe(sistema, organizacion));
+    }
+    const mal = crearRepositorio('instalacion', copia, `Configuración de ${sistema} para Khala`);
+    mal ? (falta(`no se pudo crear ${organizacion}/instalacion: ${mal}`), faltas++) : bien(`repositorio ${organizacion}/instalacion creado, privado; su copia está en ${copia}`);
+  }
+
+  // 7. Las conexiones a las herramientas: son de la empresa y nacen vacías.
+  if (fs.existsSync(path.join(dirConexiones, '.git')) && lee('conexiones')) bien('las conexiones de la empresa ya tienen su repositorio');
+  else if (!fs.existsSync(dirConexiones) && lee('conexiones')) {
+    if (haria(`bajar las conexiones de la empresa a ${dirConexiones}`)) { const r = correr(git, ['clone', '--quiet', enGitHub(organizacion, 'conexiones'), dirConexiones], { env: SIN_PREGUNTAR }); r.ok ? bien('conexiones de la empresa bajadas') : (falta('no se pudieron bajar las conexiones de la empresa: ' + ultima(r.error)), faltas++); }
+  } else if (haria(`crear el repositorio privado ${organizacion}/conexiones, todavía sin ninguna conexión, y dejar su copia en ${dirConexiones}`)) {
+    if (!fs.existsSync(path.join(dirConexiones, 'README.md'))) poner(path.join(dirConexiones, 'README.md'), LEEME_CONEXIONES(sistema));
+    const mal = crearRepositorio('conexiones', dirConexiones, `Conexiones de ${sistema} a sus herramientas`);
+    mal ? (falta(`no se pudo crear ${organizacion}/conexiones: ${mal}`), faltas++) : bien(`repositorio ${organizacion}/conexiones creado, privado y todavía sin conexiones; su copia está en ${dirConexiones}`);
+  }
+
+  const version = (leer(path.join(AQUI, '..', '.claude-plugin', 'plugin.json')) || {}).version;
+  const aprobada = ((leer(path.join(copia, 'khala.json')) || {}).khala || {}).version;
+  if (simular) {
+    for (const t of [
+      aprobada ? `seguir con Khala ${aprobada}, la que la empresa ya aprobó` : `anotar Khala ${version} como la versión aprobada por la empresa`,
+      'bajar esa versión, comprobar su huella y hacer que Claude cargue de ahí los paquetes',
+      'crear los dos agentes que toda empresa tiene desde el primer día, cada uno con su repositorio privado: sistema-gobernanza y area-empresa',
+      `anotar a ${correo || 'la persona que instala'} en el equipo gerencia del archivo de permisos, y escribir el método de las rutinas: encendido, sin despertar agentes todavía y con el modo instalación`,
+      'crear la tarea programada de Windows y encender con ella el motor de rutinas y el panel',
+    ]) informe.push('  haría  ' + t);
+    return;
+  }
+  if (faltas) return;
+
+  // Las órdenes que ya existen hacen el resto. Corren paradas en la instalación, sin heredar el agente desde el
+  // que se haya lanzado esta orden.
+  let programasDe = AQUI;
+  const sub = (programa, args) => {
+    const r = correr(process.execPath, [path.join(programasDe, programa + '.mjs'), ...args], { cwd: raiz, env: { ...process.env, CLAUDE_PROJECT_DIR: '', KHALA_AGENTE: '' }, timeout: 3600000 });
+    // Dos avisos de las órdenes de versión no dicen nada en un servidor que recién nace: se callan.
+    for (const l of lineasDe(r.salida)) { if (l.startsWith('  haría') || /^ {2}aviso {2}(todavía no se usa|el motor y el panel que estén encendidos)/.test(l)) continue; informe.push(l); if (r.ok && l.startsWith('  FALTA')) faltas++; }
+    if (!r.ok) { if (r.error) falta(ultima(r.error).replace(/^[a-z]+: /, '')); faltas++; }
+    return !faltas;
+  };
+
+  // 8. La versión de Khala. La primera la elige quien instala: es la de este instalador. Las siguientes las
+  //    aprueba gobernanza, con gerencia.
+  if (!aprobada) {
+    if (!/^\d+\.\d+\.\d+$/.test(version || '')) { falta('este instalador no dice qué versión de Khala es'); faltas++; return; }
+    if (!sub('actualizar', ['aprobar', version, '--instalacion', raiz])) return;
+  }
+  if (!sub('actualizar', ['bajar', '--instalacion', raiz]) || !sub('actualizar', ['usar', '--instalacion', raiz])) return;
+  // Desde aquí corren los programas de la versión bajada, que es la aprobada y tiene la huella comprobada.
+  programasDe = path.join(KHALA, 'versiones', (leer(path.join(KHALA, 'en-uso.json')) || {}).version || '', 'paquetes', 'core', 'programa');
+
+  // 9. Los dos agentes que toda empresa tiene desde el primer día.
+  if (!sub('agente', ['base'])) return;
+
+  // 10. La primera persona de gerencia y el método de las rutinas, en gobernanza.
+  const gobernanza = path.join(agentes, 'sistema-gobernanza'), archivoPermisos = path.join(gobernanza, 'datos', 'permisos.yaml'), archivoMetodo = path.join(gobernanza, 'datos', 'rutinas.json');
+  const tocados = [];
+  if (fs.existsSync(archivoPermisos) && correo.includes('@') && !leerPermisos(archivoPermisos).personas.length) {
+    const t = fs.readFileSync(archivoPermisos, 'utf8'), salto = t.includes('\r\n') ? '\r\n' : '\n';
+    if (/^personas:[ \t]*\r?$/m.test(t)) {
+      fs.writeFileSync(archivoPermisos, t.replace(/^personas:[ \t]*\r?\n/m, (m) => m + [`  ${correo}:`, `    github: ${yo.salida}`, '    equipos: [gerencia]', ''].join(salto)));
+      tocados.push('datos/permisos.yaml');
+      bien(`${correo} anotada en el archivo de permisos, en el equipo gerencia, con su cuenta de GitHub ${yo.salida}`);
+    } else aviso('el archivo de permisos no tiene la sección «personas» donde se la espera: la primera persona de gerencia se anota a mano');
+  }
+  if (!fs.existsSync(archivoMetodo) && fs.existsSync(gobernanza)) {
+    const hoy = new Date(), dia = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+    poner(archivoMetodo, JSON.stringify({ encendido: true, despertar: false, instalacion: { encendido: true, desde: dia, por: nombreLimpio(correo.split('@')[0]) || yo.salida } }, null, 2) + '\n');
+    tocados.push('datos/rutinas.json');
+    bien('método de las rutinas escrito en gobernanza: el motor reparte los mensajes entre agentes y todavía no despierta a ninguno. Va con el modo instalación encendido: gerencia aprueba cada rutina en la sesión de su agente');
+  }
+  if (tocados.length) {
+    const g = (...a) => correr(git, a, { cwd: gobernanza, env: SIN_PREGUNTAR });
+    g('add', '--', ...tocados);
+    const subido = g('commit', '--quiet', '-m', 'Instalación: la primera persona de gerencia y el método de las rutinas', '--', ...tocados).ok && g('pull', '--quiet', '--rebase', '--autostash').ok && g('push', '--quiet').ok;
+    if (!subido) { falta(`lo anotado en gobernanza no se pudo guardar y subir: se revisa con git status en ${gobernanza}`); faltas++; }
+  }
+
+  // 11. Lo que queda encendido: la tarea programada, que se corre en el momento.
+  if (!sub('tarea', ['crear', '--encender', '--instalacion', raiz])) return;
+
+  // Lo que sigue lo hace una persona.
+  return ['', `EL SERVIDOR DE ${sistema.toUpperCase()} QUEDÓ INSTALADO`, '', 'Lo que sigue lo hace una persona de gerencia:',
+    '  1. En la aplicación de Claude de esta computadora, en los ajustes de Code, apagar «Connect new sessions to Remote Control»: así ninguna sesión del servidor se ve desde otra computadora.',
+    `  2. Abrir una sesión en ${path.join(agentes, 'sistema-gobernanza')} y otra en ${path.join(agentes, 'area-empresa')}, para que aparezcan en la aplicación.`,
+    '  3. Mirar el panel, que dice qué falta: http://localhost:4747',
+    '  4. Con gobernanza, en su sesión: los equipos y las personas, los demás agentes y las conexiones a las herramientas.',
+    `  5. La computadora de cada persona se instala con la misma orden, sin --servidor, con su correo y su nombre. Está en el README de ${organizacion}/instalacion.`].join('\n');
+}
+
+// El README con que nace el repositorio de conexiones de una empresa.
+const LEEME_CONEXIONES = (sistema) => [
+  `# Conexiones de ${sistema}`,
+  '',
+  `Las conexiones de ${sistema} a sus herramientas: una carpeta por herramienta. Son de la empresa: Khala no trae`,
+  'ninguna. Cada computadora tiene una copia de este repositorio en su carpeta `conexiones`.',
+  '',
+  'Cómo se construye una conexión, con qué forma y con qué permisos, lo explican las guías que vienen con Khala,',
+  'en la carpeta `khala\\versiones\\<versión>\\conexiones-modelo` de la instalación.',
+  '',
+  'Aquí nunca va una llave: las llaves viven en cada computadora, en su carpeta `llaves`.',
+  '',
+].join('\n');
 
 // ---------- sobres (servidor) ----------
 function sobres(inst) {
@@ -323,13 +533,14 @@ function estado(inst) {
 async function principal() {
   let salida;
   if (orden === 'computadora') salida = computadora();
+  else if (orden === 'servidor') salida = servidor();
   else {
     const inst = instalacion();
     if (!inst) fallar('esta carpeta no está dentro de una instalación de Khala: falta el archivo khala.json. Córrelo desde la carpeta de la instalación o desde la de un agente.');
     if (orden === 'sobres') salida = sobres(inst);
     else if (orden === 'recibir') await recibir(inst);
     else if (orden === 'estado') estado(inst);
-    else fallar('órdenes: computadora, sobres, recibir, estado.');
+    else fallar('órdenes: computadora, servidor, sobres, recibir, estado.');
   }
   if (informe.length) console.log(informe.join('\n'));
   if (salida) console.log(salida);

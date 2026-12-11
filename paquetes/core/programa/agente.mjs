@@ -281,7 +281,8 @@ function crear(inst, d, extra = {}) {
   // Una carpeta vacía con ese nombre sí sirve: queda así cuando un agente se renombra y su nombre anterior se
   // reutiliza, o cuando una sesión abierta no dejó borrar la carpeta.
   if (fs.existsSync(dir) && fs.readdirSync(dir).length) fallar(`ya existe ${dir}.`);
-  const gh = buscar('gh', [path.join(process.env.ProgramFiles || '', 'GitHub CLI', 'gh.exe')]) || fallar('no encuentro GitHub CLI.');
+  // Las pruebas ponen un programa de GitHub de mentira en KHALA_GH.
+  const gh = process.env.KHALA_GH || buscar('gh', [path.join(process.env.ProgramFiles || '', 'GitHub CLI', 'gh.exe')]) || fallar('no encuentro GitHub CLI.');
   // GitHub responde también por el nombre anterior de un repositorio renombrado: solo cuenta si el nombre es este.
   const yaEsta = correr(gh, ['api', `repos/${org}/${d.nombre}`, '--jq', '.full_name']);
   if (yaEsta.ok && yaEsta.salida.toLowerCase() === `${org}/${d.nombre}`.toLowerCase()) fallar(`ya existe el repositorio ${org}/${d.nombre} en GitHub.`);
@@ -295,7 +296,7 @@ function crear(inst, d, extra = {}) {
     '.gitignore': '.claude/settings.local.json\nThumbs.db\ndesktop.ini\n.DS_Store\n',
     // remoteControlAtStartup en false: las sesiones del agente no se conectan solas al control remoto de la
     // aplicación de Claude, así que no aparecen en otra computadora que use la misma cuenta de Claude. Quien
-    // necesite manejar una desde otra computadora lo enciende en esa sesión. Paul lo decidió el 11-dic-2026.
+    // necesite manejar una desde otra computadora lo enciende en esa sesión. Decidido el 11-dic-2026.
     '.claude/settings.json': JSON.stringify({ remoteControlAtStartup: false, enabledPlugins: Object.fromEntries(paquetes.map((p) => [`${p}@${sistema}`, true])), ...(formaNueva(inst) ? {} : { extraKnownMarketplaces: { [sistema]: { source: { source: 'git', url: `https://github.com/${org}/${sistema}-instalacion.git` } } } }) }, null, 2) + '\n',
     'brain/CEREBRO.md': `---\nformato: 1\ncerebro: ${d.nombre}\nclase: ${d.clase}\npuede_leer: ${lista(d.cerebro.puede_leer)}\n` + (d.cerebro.puede_consultar ? `puede_consultar: ${lista(d.cerebro.puede_consultar)}\n` : '') + `recibe_de: ${lista(d.cerebro.recibe_de)}\n---\n\n# ${d.cerebro.titulo}\n\n${d.cerebro.guarda}\n\nNo guarda:\n\n${(d.cerebro.noGuarda || []).map((x) => '- ' + x).join('\n')}\n`,
     'brain/index.md': `# Índice de ${d.nombre}\n\nGenerado por el paquete \`brain\`. No se edita a mano.\n`,
