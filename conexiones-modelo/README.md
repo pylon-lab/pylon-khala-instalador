@@ -27,6 +27,9 @@ abrir ese agente, que ese agente tenga permiso para esa conexión, y que la pers
 
 ## Cómo se construye una conexión propia
 
+La regla: el agente que necesita una conexión no la construye. Se la pide a gobernanza, y gobernanza la
+construye con gerencia. Del agente es solo el último paso: cómo la usa en su trabajo.
+
 | Paso | Quién | Qué hace |
 | --- | --- | --- |
 | 1. Pedirla | Gobernanza, o el agente que la necesita | Dice qué herramienta hace falta y para qué trabajo |

@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { datosDelMotor, carpetasDeMensajes } from './comun.mjs';
-import { leerMetodo, leerRutinas, proxima, cuandoEnPalabras, dia, hora, revisores, deFabrica } from './rutinas-comun.mjs';
+import { leerMetodo, leerRutinas, proxima, cuandoEnPalabras, dia, hora, revisores, deFabrica, conexionDeFabrica } from './rutinas-comun.mjs';
 
 export const ESTADOS = ['listo', 'por revisar', 'falta'];
 // Los cuatro puntos de cada agente. «Skills» son sus skills propias: lo que hace paso a paso, siempre igual. Primero se llamaron «Funciones»; se pidió llamarlas «skills», que todos entienden.
@@ -162,7 +162,7 @@ function leerMotor(c, ahora) {
 // Cómo se conecta una rutina con lo demás: qué revisa, qué avisa, qué espera, si recoge la bandeja y qué hace después.
 function conexion(x, e, ahora) {
   const r = x.rutina || {}, horarios = Array.isArray(r.cuando) ? r.cuando : r.cuando ? [r.cuando] : [], luego = r.luego || {};
-  const revisa = revisores(r).map((rv) => { const p = String(rv.programa || ''); return deFabrica(p) ? deFabrica(p).replace(/\.mjs$/, '') + ' (de fábrica)' : path.basename(p).replace(/\.mjs$/, ''); });
+  const revisa = revisores(r).map((rv) => { const p = String(rv.programa || ''); return deFabrica(p) ? deFabrica(p).replace(/\.mjs$/, '') + (conexionDeFabrica(p) ? ` (de la conexión ${conexionDeFabrica(p)})` : ' (de una conexión)') : path.basename(p).replace(/\.mjs$/, ''); });
   const hoy = String(e.esperando || '').split(' ');
   return {
     revisa, avisa: r.avisa ? `${x.agente}/${r.avisa}` : '', turno: r.recoge_bandeja === true,
@@ -210,17 +210,24 @@ const paso = (clave, nombre, para_que, como, solo, detalle, avance) => {
 };
 function etapas(c, f) {
   const t = c.inst.todo, id = t.identidad || {}, av = c.avance.instalacion || {}, me = c.metodo, si = (v) => (v ? 'listo' : 'falta');
-  const paquetes = carpeta(path.join(c.raiz, 'instalacion', 'paquetes')).map((p) => json(path.join(c.raiz, 'instalacion', 'paquetes', p, '.claude-plugin', 'plugin.json'))).filter(Boolean);
+  // Los programas de Khala. Con la forma de ahora son los de la versión en uso (khala\en-uso.json), en su carpeta
+  // khala\versiones\<versión>\paquetes. Con la de antes, los que la empresa publicó en instalacion\paquetes. Hasta
+  // la 0.3.3 se miraba siempre la carpeta de antes: en una empresa nueva este paso no quedaba listo nunca.
+  const enUso = (json(path.join(c.raiz, 'khala', 'en-uso.json')) || {}).version, deLaVersion = enUso ? path.join(c.raiz, 'khala', 'versiones', enUso, 'paquetes') : '';
+  const dondePaquetes = deLaVersion && carpeta(deLaVersion).length ? deLaVersion : path.join(c.raiz, 'instalacion', 'paquetes');
+  const paquetes = carpeta(dondePaquetes).map((p) => json(path.join(dondePaquetes, p, '.claude-plugin', 'plugin.json'))).filter(Boolean);
+  // Las conexiones de la empresa no son de Khala: se nombran aparte.
+  const deLaEmpresa = dondePaquetes === deLaVersion ? carpeta(path.join(c.raiz, 'conexiones')).filter((p) => fs.existsSync(path.join(c.raiz, 'conexiones', p, '.claude-plugin', 'plugin.json'))) : [];
   // Khala lleva un solo número de versión. Una instalación anterior a la 0.2.0 trae uno por paquete: se muestran así.
   const unaSola = paquetes.length && new Set(paquetes.map((p) => p.version)).size === 1;
-  const versiones = unaSola ? `Khala ${paquetes[0].version} (${paquetes.map((p) => p.name).join(', ')})` : paquetes.map((p) => `${p.name} ${p.version}`).join(', ');
+  const versiones = (unaSola ? `Khala ${paquetes[0].version} (${paquetes.map((p) => p.name).join(', ')})` : paquetes.map((p) => `${p.name} ${p.version}`).join(', ')) + (deLaEmpresa.length ? ` · conexiones de la empresa: ${deLaEmpresa.join(', ')}` : '');
   const aviso = me.avisos && me.avisos.slack && me.avisos.slack.conversacion ? me.avisos.slack : null;
   const llaveDeAvisos = aviso && f.llaves.some((l) => l.herramienta === 'slack' && l.de === (aviso.firma || 'sistema'));
   const entra = [id.github ? 'GitHub' : '', id.google ? `Google de la empresa (${id.google.dominio || 'cualquier cuenta'})` : ''].filter(Boolean);
   const hayFicha = fs.existsSync(path.join(c.gobernanza, 'datos', 'ficha.md'));
   const datos = [
     paso('sistema', 'Nombre del sistema', 'El nombre con que el equipo conoce a sus agentes', 'Se elige al instalar', 'listo', `Se llama «${c.inst.sistema}»`, av),
-    paso('paquetes', 'Programas de Khala instalados', 'Lo que cada agente necesita para tener memoria y conectarse', 'El instalador los publica en la carpeta de instalación', paquetes.length ? 'listo' : 'por revisar', versiones || 'No los encuentro en la carpeta de instalación', av),
+    paso('paquetes', 'Programas de Khala instalados', 'Lo que cada agente necesita para tener memoria y conectarse', 'El instalador baja la versión de Khala que aprobó la empresa y la pone en uso', paquetes.length ? 'listo' : 'por revisar', paquetes.length ? versiones : 'No encuentro en esta computadora una versión de Khala en uso', av),
     paso('ficha', 'Entrevista de la empresa', 'De ahí sale qué agentes hacen falta y quién usa cada uno', 'Gerencia responde la entrevista con el agente de gobernanza', si(hayFicha), hayFicha ? 'Respondida: está en la ficha de la empresa' : 'Todavía no se respondió', av),
   ];
   const accesos = [
