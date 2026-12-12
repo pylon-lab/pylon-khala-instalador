@@ -1,0 +1,266 @@
+# Guía para instalar Khala desde una sesión con un agente
+
+Esta guía la lee un agente (Claude, Codex u otro) dentro de una sesión abierta en una computadora con Windows,
+porque una persona le pidió instalar Khala. Síguela en orden, un paso a la vez.
+
+Khala es un framework para armar el sistema de agentes de una empresa. Cada empresa lo instala en una carpeta
+propia, `C:\<sistema>`, y guarda lo suyo en su organización de GitHub. La primera computadora de una empresa es
+su **servidor**; después se instala la computadora de cada **persona**.
+
+Tu trabajo es la parte de conversar: preguntar, instalar los programas que falten, dar los enlaces, esperar a la
+persona y comprobar. La parte exacta la hace un programa, la **orden única**, que corres tú en el paso 4.
+
+## Cómo trabajar
+
+- Habla en español sencillo. La persona puede no ser técnica: no le pidas que escriba órdenes si las puedes
+  correr tú.
+- Un paso a la vez. Antes de cada paso di en una línea qué vas a hacer; después, comprueba que quedó hecho.
+- Cuando la persona tenga que hacer algo en una página web, dale **el enlace completo**, dile qué llenar y
+  espera a que diga que terminó. Después comprueba tú, con la orden que indica el paso.
+- **Nunca pidas ni escribas una contraseña.** Los ingresos (GitHub, Google) los hace la persona en su navegador.
+  El código de un solo uso que muestra GitHub CLI sí se lo enseñas: es para que ella lo escriba.
+- Nunca muestres el contenido de la carpeta `llaves`.
+- Si un paso falla, detente, muestra el mensaje tal cual y di qué falta. No inventes órdenes, no saltes pasos y
+  no borres nada que no indique esta guía.
+- Todo se corre en PowerShell. Por ahora Khala solo se instala en Windows.
+- La guía se puede repetir desde el principio: cada paso revisa primero si ya está hecho.
+- Necesitas permiso para correr órdenes y para salir a internet. Si tu sesión no lo tiene, díselo a la persona
+  antes de empezar y explícale cómo dártelo en su aplicación.
+- Khala hoy funciona con Claude: la orden única busca Claude en la computadora y, si no lo encuentra, lo dice y
+  no instala nada. Si eres otro agente, puedes hacer igual los pasos 1 a 3 y correr el paso 4: si falta Claude,
+  la persona lo instala desde <https://claude.ai/download>, entra con su cuenta y repites el paso 4.
+
+En cada orden de PowerShell de esta guía pon delante esta línea. Hace que la sesión vea los programas recién
+instalados sin tener que cerrarse:
+
+```powershell
+$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+```
+
+## Paso 1 · Preguntar qué se instala y con qué datos
+
+Pregunta, de una vez:
+
+1. **¿Qué se instala?**
+   - **El servidor de una empresa nueva:** la empresa todavía no tiene Khala. Lo instala una persona de
+     gerencia, que va a ser dueña de la organización de GitHub.
+   - **La computadora de una persona:** la empresa ya tiene su servidor y esta persona va a usar sus agentes.
+2. **La organización de GitHub de la empresa.** Solo letras, números y guiones. En una empresa nueva es el
+   nombre que quieren usar: puede que todavía no exista (se crea en el paso 3).
+3. **El nombre del sistema.** Una palabra corta, en minúsculas y sin espacios: será la carpeta `C:\<sistema>`.
+   En una empresa que ya tiene Khala, es el que eligió su gerencia: si la persona no lo sabe, que lo pregunte.
+4. **El correo de la empresa** de la persona, y **su nombre y apellido**.
+
+Si es la computadora de una persona, avísale: para que funcione, gobernanza ya tuvo que anotarla en los permisos
+y gerencia invitarla a la organización de GitHub. Si no está segura, sigue: el paso 4 lo dice.
+
+## Paso 2 · Los programas
+
+Revisa cuáles hay:
+
+```powershell
+node --version; git --version; gh --version
+```
+
+Hace falta Node 18 o superior, Git y GitHub CLI. Dile a la persona cuáles faltan, que los vas a instalar, que al
+instalarlos se aceptan sus licencias de uso y que Windows puede abrir una ventana pidiendo permiso, a la que hay
+que decirle que sí. Con su sí, instala solo los que falten:
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS -e --source winget --accept-source-agreements --accept-package-agreements
+```
+
+```powershell
+winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements
+```
+
+```powershell
+winget install --id GitHub.cli -e --source winget --accept-source-agreements --accept-package-agreements
+```
+
+Vuelve a revisar con la primera orden, con la línea del `$env:Path` delante.
+
+- Si `winget` no existe, la persona instala «Instalador de aplicación» desde la tienda de Microsoft:
+  <https://apps.microsoft.com/detail/9nblggh4nns1>. Si tampoco se puede, cada programa tiene su página:
+  <https://nodejs.org>, <https://git-scm.com/download/win> y <https://cli.github.com>.
+- Si después de instalar un programa la sesión sigue sin verlo, pídele a la persona que cierre la aplicación
+  entera, la vuelva a abrir y pegue otra vez el mismo mensaje. La guía sigue desde donde quedó.
+
+## Paso 3 · La cuenta de GitHub
+
+**3.1 · ¿Hay cuenta?** Pregúntale a la persona si ya tiene una cuenta de GitHub.
+
+- Si no tiene: la crea en <https://github.com/signup>, con su correo de la empresa. GitHub le manda un código a
+  ese correo para comprobarlo. Espera a que termine.
+- Si tiene: sigue.
+
+**3.2 · Solo en el servidor: la organización.** Pregunta si la organización ya existe. Si no, la crea la persona
+en <https://github.com/account/organizations/new?plan=free>. Lo que se llena: el nombre de la organización, un
+correo de contacto y que pertenece a «My personal account». El paso de invitar a otras personas se puede
+saltar. Es gratis. Si el nombre ya está tomado en GitHub, eligen otro y trabajas con ese desde aquí.
+
+**3.3 · Solo en la computadora de una persona: la invitación.** La persona acepta la invitación a la
+organización en `https://github.com/orgs/<organización>/invitation` (pon el nombre de la organización en el
+enlace). Si la página dice que no hay invitación, falta que gerencia la invite: se detiene aquí hasta entonces.
+
+**3.4 · Conectar la cuenta en esta computadora.** Mira si ya está conectada:
+
+```powershell
+gh auth status --hostname github.com
+```
+
+Si no lo está, corre la orden que sigue **sin esperar a que termine** (en segundo plano, o leyendo su salida
+mientras corre), porque se queda esperando a la persona.
+
+En el servidor:
+
+```powershell
+gh auth login --hostname github.com --git-protocol https --web --scopes admin:org
+```
+
+En la computadora de una persona:
+
+```powershell
+gh auth login --hostname github.com --git-protocol https --web
+```
+
+La orden muestra un **código de un solo uso**, de la forma `XXXX-XXXX`, y lo deja copiado. Dile a la persona:
+
+1. Abre <https://github.com/login/device> y entra con tu cuenta.
+2. Escribe este código (enséñaselo).
+3. En el servidor: si la pantalla muestra la organización con un botón «Grant», apriétalo antes de seguir.
+4. Aprieta «Authorize github».
+
+Espera a que la orden termine. Si tus herramientas no pueden correr una orden que se queda esperando, pídele a
+la persona que la corra ella: tecla de Windows, escribe «PowerShell», Enter, pega la orden y sigue lo que diga.
+
+Si la cuenta ya estaba conectada y es el servidor, hay que ampliar su permiso; se hace con el mismo código:
+
+```powershell
+gh auth refresh --hostname github.com --scopes admin:org
+```
+
+**3.5 · Que git use esa cuenta, y comprobar:**
+
+```powershell
+gh auth setup-git; gh api user --jq .login
+```
+
+Tiene que responder el usuario de la persona. En el servidor, además, esta orden tiene que responder `admin`:
+
+```powershell
+gh api user/memberships/orgs/<organización> --jq .role
+```
+
+Si no responde `admin`: o la organización no existe todavía (paso 3.2), o la cuenta no es su dueña, o falta
+darle a GitHub CLI el acceso a la organización. Eso último lo hace la persona en
+<https://github.com/settings/applications>, pestaña «Authorized OAuth Apps», «GitHub CLI», botón «Grant» junto
+a la organización.
+
+## Paso 4 · La orden única
+
+Baja el instalador de Khala a una carpeta temporal:
+
+```powershell
+Remove-Item "$env:TEMP\khala-instalador" -Recurse -Force -ErrorAction SilentlyContinue; git clone --depth 1 https://github.com/pylon-lab/pylon-khala-instalador.git "$env:TEMP\khala-instalador"
+```
+
+Primero **simula**. No cambia nada: dice qué está bien, qué falta y qué haría. Para el servidor de una empresa
+nueva lleva `--servidor`; para la computadora de una persona, no.
+
+```powershell
+node "$env:TEMP\khala-instalador\instalar.mjs" --servidor --organizacion <organización> --sistema <sistema> --correo <correo> --nombre "<Nombre Apellido>" --simular
+```
+
+Lee el informe. Cada renglón empieza con `bien`, `aviso`, `FALTA` o `haría`.
+
+- Si hay un `FALTA`, explícaselo a la persona con sus palabras, resuélvanlo y simula de nuevo. Los más comunes:
+  falta un programa (paso 2), falta conectar la cuenta o aceptar la invitación (paso 3), o a la persona no la
+  pusieron todavía en ningún equipo, que lo resuelve gerencia.
+- Si no hay ninguno, cuéntale a la persona en pocas líneas lo que se va a hacer y, con su sí, corre la misma
+  orden **sin** `--simular`. Puede tardar varios minutos: dale tiempo y no la cortes.
+
+Si la orden termina con un `FALTA`, se puede repetir después de resolverlo: no duplica lo que ya hizo.
+
+## Paso 5 · Lo que sigue en el servidor
+
+La orden termina con «EL SERVIDOR DE … QUEDÓ INSTALADO» y una lista de lo que hace una persona. Acompáñala, de
+uno en uno:
+
+1. En la aplicación de Claude de esta computadora, en los ajustes de Code, apagar «Connect new sessions to
+   Remote Control». Así ninguna sesión del servidor se ve desde otra computadora.
+2. Abrir una sesión en `C:\<sistema>\agentes\sistema-gobernanza` y otra en `C:\<sistema>\agentes\area-empresa`,
+   para que aparezcan en la aplicación.
+3. Mirar el panel, que dice qué falta: <http://localhost:4747>.
+4. Desde ahí se sigue con gobernanza, en su sesión: los equipos y las personas, los demás agentes y las
+   conexiones a las herramientas. Tu trabajo de instalar termina aquí.
+
+## Paso 6 · Lo que sigue en la computadora de una persona
+
+**6.1 · El pedido de llaves.** La orden termina con un bloque que empieza con «PEDIDO DE LLAVES». No es
+secreto. Dáselo entero a la persona y pídele que se lo mande a quien atiende el servidor de la empresa, por el
+medio que usen. Del servidor le va a volver otro bloque, «PAQUETE DE LLAVES», que termina con un texto largo
+después de «paquete:».
+
+**6.2 · Recibir las llaves.** El paquete viene cifrado y solo esta computadora lo puede abrir. Cuando la persona
+pegue ese bloque en la conversación, corre esto con el texto que viene después de «paquete:»:
+
+```powershell
+cd C:\<sistema>; node khala\arrancar.mjs instalar recibir --paquete "<texto de «paquete:»>"
+```
+
+Guarda las llaves y las prueba, sin mostrarlas.
+
+**6.3 · La cuenta de Google.** Si el informe dice que falta entrar con Google, corre esto y dile a la persona
+que entre con su cuenta de la empresa en la página que se abre. Tiene diez minutos:
+
+```powershell
+cd C:\<sistema>; node khala\arrancar.mjs google-entrar
+```
+
+**6.4 · Abrir los agentes.** Mira qué agentes le tocaron:
+
+```powershell
+Get-ChildItem C:\<sistema>\agentes -Directory | Select-Object -ExpandProperty Name
+```
+
+Dile a la persona que, en su aplicación, abra una sesión nueva en la carpeta de cada agente que vaya a usar,
+por ejemplo `C:\<sistema>\agentes\<agente>`. Así le quedan a la vista.
+
+## Paso 7 · Esta conversación queda como «Instalación»
+
+Pídele a la persona que le ponga a esta conversación el nombre **Instalación** y que no la borre. Es el lugar
+al que se vuelve para lo que sigue. Dile para qué sirve:
+
+- **Una versión nueva de Khala.** Cuando la empresa aprueba una versión, el agente de cualquier sesión avisa y
+  pregunta. También se puede poner al día desde aquí. Después hay que cerrar y volver a abrir las sesiones que
+  estaban abiertas:
+
+  ```powershell
+  cd C:\<sistema>; node khala\arrancar.mjs actualizar al-dia
+  ```
+
+- **Ver cómo está la instalación:**
+
+  ```powershell
+  cd C:\<sistema>; node khala\arrancar.mjs actualizar ver
+  ```
+
+- **Un agente nuevo o una llave nueva** para la persona: se repite el paso 4, sin `--simular`. Baja lo que
+  falte y arma un pedido de llaves nuevo, que se atiende como en el paso 6.
+- **En el servidor, cuando llega el pedido de llaves de una persona.** Con el texto del pedido, corre esto y
+  devuélvele a esa persona el bloque «PAQUETE DE LLAVES» que sale, entero. El nombre de la persona es el que
+  trae el pedido en «persona:»:
+
+  ```powershell
+  cd C:\<sistema>; node khala\arrancar.mjs instalar sobres <persona> --publica "<texto de «publica:» del pedido>"
+  ```
+
+  Antes, pídele a quien atiende el servidor que compare el «codigo:» del pedido con la persona que lo mandó,
+  por otro medio: así se sabe que el pedido es de ella. Si la orden dice que a esa persona le faltan llaves,
+  eso lo resuelve gerencia con gobernanza.
+
+## Al terminar
+
+Dile a la persona, en pocas líneas: qué quedó instalado y dónde, qué hizo ella y qué falta todavía, si falta
+algo. No des por hecho nada que no hayas comprobado.
