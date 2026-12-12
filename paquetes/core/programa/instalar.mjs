@@ -143,7 +143,8 @@ function computadora() {
     // Una hora: «usar» le pone a cada agente sus paquetes, uno por uno. En la primera instalación de verdad, 34
     // agentes con cuatro paquetes tardaron seis minutos, y el límite de antes eran diez.
     const r = correr(process.execPath, [path.join(AQUI, 'actualizar.mjs'), o, '--instalacion', raiz], { env: { ...process.env, CLAUDE_PROJECT_DIR: '', KHALA_AGENTE: '' }, timeout: 3600000 });
-    for (const l of lineasDe(r.salida)) informe.push(l);
+    // «bajar» avisa que la versión todavía no se usa: aquí confunde, porque «usar» corre enseguida, en esta misma orden.
+    for (const l of lineasDe(r.salida)) { if (/^ {2}aviso {2}todavía no se usa/.test(l)) continue; informe.push(l); }
     if (!r.ok) { if (r.error) falta(ultima(r.error).replace(/^actualizar: /, '')); faltas++; }
   };
   let nueva = fs.existsSync(path.join(copia, '.git'));
@@ -487,7 +488,8 @@ async function recibir(inst) {
     const r = correr(process.execPath, [path.join(AQUI, 'identidad.mjs'), 'ver']);
     // La orden para entrar con Google va con el arranque estable, que no lleva el número de versión en la ruta.
     const estable = path.join(inst.raiz, 'khala', 'arrancar.mjs'), entrar = fs.existsSync(estable) ? `node "${estable}" google-entrar` : `node "${path.join(AQUI, 'google-entrar.mjs')}"`;
-    r.ok ? bien(r.salida.replace(/^Bien: /, 'identidad: ')) : (falta(r.salida + ((inst.todo.identidad.google && /Google/.test(r.salida)) ? `  →  Las llaves ya quedaron guardadas: este paso es aparte y lo hace la persona, en el navegador. Parada en ${inst.raiz}, corre: ${entrar}   Tiene 10 minutos desde que se abre el enlace. Si su cuenta de la empresa está en otro perfil de Chrome, copia el enlace y lo abre ahí.` : '')), faltas++);
+    const ver = fs.existsSync(estable) ? `node "${estable}" identidad ver` : `node "${path.join(AQUI, 'identidad.mjs')}" ver`;
+    r.ok ? bien(r.salida.replace(/^Bien: /, 'identidad: ')) : (falta(r.salida + ((inst.todo.identidad.google && /Google/.test(r.salida)) ? `  →  Las llaves ya quedaron guardadas: este paso es aparte y lo hace la persona, en el navegador. Parada en ${inst.raiz}, corre: ${entrar}   Tiene 10 minutos desde que se abre el enlace. Si su cuenta de la empresa está en otro perfil de Chrome, copia el enlace y lo abre ahí. Al terminar se comprueba con: ${ver}` : '')), faltas++);
   }
 }
 
@@ -544,6 +546,8 @@ async function principal() {
   }
   if (informe.length) console.log(informe.join('\n'));
   if (salida) console.log(salida);
-  if (faltas) { console.log(`\n${faltas === 1 ? 'Falta 1 cosa' : 'Faltan ' + faltas + ' cosas'}. Se resuelven y se vuelve a correr la misma orden: lo ya hecho no se repite.`); process.exitCode = 1; }
+  // «recibir» no se repite: al guardar las llaves cierra el pedido, y con el pedido cerrado no abre otro paquete.
+  const sigue = orden === 'recibir' ? 'Se resuelve como dice arriba. «recibir» no se repite: las llaves ya quedaron guardadas y el pedido, cerrado.' : 'Se resuelven y se vuelve a correr la misma orden: lo ya hecho no se repite.';
+  if (faltas) { console.log(`\n${faltas === 1 ? 'Falta 1 cosa' : 'Faltan ' + faltas + ' cosas'}. ${sigue}`); process.exitCode = 1; }
 }
 principal().catch((e) => { if (informe.length) console.log(informe.join('\n')); console.error('instalar: ' + (e instanceof Falla ? e.message : (e && e.message) || e)); process.exitCode = 1; });

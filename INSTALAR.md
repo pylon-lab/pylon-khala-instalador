@@ -99,9 +99,10 @@ en <https://github.com/account/organizations/new?plan=free>. Lo que se llena: el
 correo de contacto y que pertenece a «My personal account». El paso de invitar a otras personas se puede
 saltar. Es gratis. Si el nombre ya está tomado en GitHub, eligen otro y trabajas con ese desde aquí.
 
-**3.3 · Solo en la computadora de una persona: la invitación.** La persona acepta la invitación a la
-organización en `https://github.com/orgs/<organización>/invitation` (pon el nombre de la organización en el
-enlace). Si la página dice que no hay invitación, falta que gerencia la invite: se detiene aquí hasta entonces.
+**3.3 · Solo en la computadora de una persona: la invitación.** Pregúntale si ya es miembro de la organización
+de GitHub de la empresa. Si ya lo es, sigue. Si no, acepta la invitación en
+`https://github.com/orgs/<organización>/invitation` (pon el nombre de la organización en el enlace). Si la
+página dice que no hay invitación, falta que gerencia la invite. Se comprueba en el paso 3.5.
 
 **3.4 · Conectar la cuenta en esta computadora.** Mira si ya está conectada:
 
@@ -146,7 +147,18 @@ gh auth refresh --hostname github.com --scopes admin:org
 gh auth setup-git; gh api user --jq .login
 ```
 
-Tiene que responder el usuario de la persona. En el servidor, además, esta orden tiene que responder `admin`:
+Tiene que responder el usuario de la persona: enséñaselo y pregúntale si es la cuenta correcta. Si el navegador
+tenía abierta otra cuenta, quedó conectada esa: se sale con `gh auth logout --hostname github.com` y se repite el
+paso 3.4.
+
+En la computadora de una persona, esta orden tiene que responder `active`. Si responde `pending`, falta aceptar
+la invitación (paso 3.3); si da error, gerencia todavía no la invitó:
+
+```powershell
+gh api user/memberships/orgs/<organización> --jq .state
+```
+
+En el servidor, esta otra tiene que responder `admin`:
 
 ```powershell
 gh api user/memberships/orgs/<organización> --jq .role
@@ -169,8 +181,11 @@ Primero **simula**. No cambia nada: dice qué está bien, qué falta y qué har�
 nueva lleva `--servidor`; para la computadora de una persona, no.
 
 ```powershell
-node "$env:TEMP\khala-instalador\instalar.mjs" --servidor --organizacion <organización> --sistema <sistema> --correo <correo> --nombre "<Nombre Apellido>" --simular
+node "$env:TEMP\khala-instalador\instalar.mjs" --servidor --organizacion <organización> --sistema <sistema> --raiz C:\<sistema> --correo <correo> --nombre "<Nombre Apellido>" --simular
 ```
+
+`--raiz` fija dónde queda la instalación. Sin ella iría a la raíz del disco donde está parada la sesión, que
+puede no ser `C:`.
 
 Lee el informe. Cada renglón empieza con `bien`, `aviso`, `FALTA` o `haría`.
 
@@ -178,7 +193,11 @@ Lee el informe. Cada renglón empieza con `bien`, `aviso`, `FALTA` o `haría`.
   falta un programa (paso 2), falta conectar la cuenta o aceptar la invitación (paso 3), o a la persona no la
   pusieron todavía en ningún equipo, que lo resuelve gerencia.
 - Si no hay ninguno, cuéntale a la persona en pocas líneas lo que se va a hacer y, con su sí, corre la misma
-  orden **sin** `--simular`. Puede tardar varios minutos: dale tiempo y no la cortes.
+  orden **sin** `--simular`. Puede tardar varios minutos: dale tiempo y no la cortes. En la computadora de una
+  persona, lo más lento es poner los paquetes en cada agente: unos diez segundos por agente.
+- La simulación no lista los paquetes de cada agente; dice solo que los pondría.
+- Córrela **una sola vez** de verdad. En la computadora de una persona, cada corrida arma un pedido de llaves
+  nuevo y deja inservible el anterior.
 
 Si la orden termina con un `FALTA`, se puede repetir después de resolverlo: no duplica lo que ya hizo.
 
@@ -200,7 +219,8 @@ uno en uno:
 **6.1 · El pedido de llaves.** La orden termina con un bloque que empieza con «PEDIDO DE LLAVES». No es
 secreto. Dáselo entero a la persona y pídele que se lo mande a quien atiende el servidor de la empresa, por el
 medio que usen. Del servidor le va a volver otro bloque, «PAQUETE DE LLAVES», que termina con un texto largo
-después de «paquete:».
+después de «paquete:». Puede tardar: depende de quién atiende el servidor y de por dónde viaje. Mientras tanto no
+repitas la orden única.
 
 **6.2 · Recibir las llaves.** El paquete viene cifrado y solo esta computadora lo puede abrir. Cuando la persona
 pegue ese bloque en la conversación, corre esto con el texto que viene después de «paquete:»:
@@ -209,13 +229,21 @@ pegue ese bloque en la conversación, corre esto con el texto que viene después
 cd C:\<sistema>; node khala\arrancar.mjs instalar recibir --paquete "<texto de «paquete:»>"
 ```
 
-Guarda las llaves y las prueba, sin mostrarlas.
+Guarda las llaves y las prueba, sin mostrarlas. Si el paquete llega en un archivo, pásale el texto de «paquete:»
+desde el archivo, sin mostrarlo en la conversación. `recibir` se corre una sola vez: cierra el pedido. Si termina
+diciendo que falta entrar con Google, las llaves ya quedaron guardadas y sigue el paso 6.3.
 
 **6.3 · La cuenta de Google.** Si el informe dice que falta entrar con Google, corre esto y dile a la persona
 que entre con su cuenta de la empresa en la página que se abre. Tiene diez minutos:
 
 ```powershell
 cd C:\<sistema>; node khala\arrancar.mjs google-entrar
+```
+
+Después comprueba la identidad. Tiene que responder «Bien», con el correo de la persona:
+
+```powershell
+cd C:\<sistema>; node khala\arrancar.mjs identidad ver
 ```
 
 **6.4 · Abrir los agentes.** Mira qué agentes le tocaron:

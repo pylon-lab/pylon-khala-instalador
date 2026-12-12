@@ -4,8 +4,8 @@ Pylon Khala es un framework para armar el sistema de agentes de una empresa: qu�
 usar cada uno, cómo se comunican y qué corre solo. Este repositorio tiene las versiones listas para
 instalar. **No se edita a mano:** cada versión se publica desde el taller de Pylon.
 
-La versión publicada es **Khala 0.3.6**. Qué trae está en [VERSIONES.md](VERSIONES.md) y qué
-cambió, en [notas/0.3.6.md](notas/0.3.6.md).
+La versión publicada es **Khala 0.3.7**. Qué trae está en [VERSIONES.md](VERSIONES.md) y qué
+cambió, en [notas/0.3.7.md](notas/0.3.7.md).
 
 | Qué hay | Para qué |
 | --- | --- |
@@ -19,7 +19,7 @@ cambió, en [notas/0.3.6.md](notas/0.3.6.md).
 
 ## Versiones
 
-Cada versión lleva una etiqueta de git con su número, como `v0.3.6`. Khala lleva un solo número
+Cada versión lleva una etiqueta de git con su número, como `v0.3.7`. Khala lleva un solo número
 de versión para todos sus paquetes. Una empresa instala la versión que aprobó, no la última que exista.
 
 ## Instalar desde una sesión con un agente
@@ -29,8 +29,10 @@ persona. Lo único que hace falta antes es tener instalada la aplicación (Claud
 cuenta. La persona abre una sesión en cualquier carpeta y pega este mensaje:
 
 ```text
-Instala Khala en esta computadora. Primero baja la guía con esta orden de PowerShell: Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/pylon-lab/pylon-khala-instalador/main/INSTALAR.md -OutFile "$env:TEMP\khala-INSTALAR.md" . Después lee ese archivo entero y síguelo paso a paso.
+Instala Khala en esta computadora. Primero baja la guía con esta orden de PowerShell: Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/pylon-lab/pylon-khala-instalador/main/INSTALAR.md -OutFile $env:TEMP\khala-INSTALAR.md . Después lee ese archivo entero y síguelo paso a paso.
 ```
+
+El mensaje no lleva comillas a propósito: algunos programas las cambian por comillas curvas al copiar.
 
 El agente pregunta qué se instala y con qué datos, instala los programas que falten, da los enlaces para crear
 la cuenta y la organización de GitHub, corre la orden única y acompaña lo que sigue. La guía que lee es
