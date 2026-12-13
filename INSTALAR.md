@@ -20,6 +20,9 @@ persona y comprobar. La parte exacta la hace un programa, la **orden única**, q
 - **Nunca pidas ni escribas una contraseña.** Los ingresos (GitHub, Google) los hace la persona en su navegador.
   El código de un solo uso que muestra GitHub CLI sí se lo enseñas: es para que ella lo escriba.
 - Nunca muestres el contenido de la carpeta `llaves`.
+- **A quien instala su propia computadora no le hables de las piezas internas del sistema:** ni gobernanza, ni
+  gerencia, ni el motor, ni repositorios, ni huellas. Dile «quien administra el sistema en tu empresa» y cuéntale
+  solo lo que le toca hacer y lo que quedó listo. Esas palabras son para quien instala el servidor.
 - Si un paso falla, detente, muestra el mensaje tal cual y di qué falta. No inventes órdenes, no saltes pasos y
   no borres nada que no indique esta guía.
 - Todo se corre en PowerShell. Por ahora Khala solo se instala en Windows.
@@ -48,11 +51,12 @@ Pregunta, de una vez:
 2. **La organización de GitHub de la empresa.** Solo letras, números y guiones. En una empresa nueva es el
    nombre que quieren usar: puede que todavía no exista (se crea en el paso 3).
 3. **El nombre del sistema.** Una palabra corta, en minúsculas y sin espacios: será la carpeta `C:\<sistema>`.
-   En una empresa que ya tiene Khala, es el que eligió su gerencia: si la persona no lo sabe, que lo pregunte.
+   En una empresa que ya tiene Khala, ya está elegido: si la persona no lo sabe, que se lo pregunte a quien
+   administra el sistema en su empresa.
 4. **El correo de la empresa** de la persona, y **su nombre y apellido**.
 
-Si es la computadora de una persona, avísale: para que funcione, gobernanza ya tuvo que anotarla en los permisos
-y gerencia invitarla a la organización de GitHub. Si no está segura, sigue: el paso 4 lo dice.
+Si es la computadora de una persona, avísale: para que funcione, quien administra el sistema en su empresa ya tuvo
+que darle acceso e invitarla a la organización de GitHub. Si no está segura, sigue: el paso 4 lo dice.
 
 ## Paso 2 · Los programas
 
@@ -102,7 +106,7 @@ saltar. Es gratis. Si el nombre ya está tomado en GitHub, eligen otro y trabaja
 **3.3 · Solo en la computadora de una persona: la invitación.** Pregúntale si ya es miembro de la organización
 de GitHub de la empresa. Si ya lo es, sigue. Si no, acepta la invitación en
 `https://github.com/orgs/<organización>/invitation` (pon el nombre de la organización en el enlace). Si la
-página dice que no hay invitación, falta que gerencia la invite. Se comprueba en el paso 3.5.
+página dice que no hay invitación, falta que la invite quien administra el sistema. Se comprueba en el paso 3.5.
 
 **3.4 · Conectar la cuenta en esta computadora.** Mira si ya está conectada:
 
@@ -152,7 +156,7 @@ tenía abierta otra cuenta, quedó conectada esa: se sale con `gh auth logout --
 paso 3.4.
 
 En la computadora de una persona, esta orden tiene que responder `active`. Si responde `pending`, falta aceptar
-la invitación (paso 3.3); si da error, gerencia todavía no la invitó:
+la invitación (paso 3.3); si da error, todavía no la invitaron:
 
 ```powershell
 gh api user/memberships/orgs/<organización> --jq .state
@@ -191,13 +195,13 @@ Lee el informe. Cada renglón empieza con `bien`, `aviso`, `FALTA` o `haría`.
 
 - Si hay un `FALTA`, explícaselo a la persona con sus palabras, resuélvanlo y simula de nuevo. Los más comunes:
   falta un programa (paso 2), falta conectar la cuenta o aceptar la invitación (paso 3), o a la persona no la
-  pusieron todavía en ningún equipo, que lo resuelve gerencia.
+  dieron acceso todavía, que lo resuelve quien administra el sistema en su empresa.
 - Si no hay ninguno, cuéntale a la persona en pocas líneas lo que se va a hacer y, con su sí, corre la misma
   orden **sin** `--simular`. Puede tardar varios minutos: dale tiempo y no la cortes. En la computadora de una
   persona, lo más lento es poner los paquetes en cada agente: unos diez segundos por agente.
 - La simulación no lista los paquetes de cada agente; dice solo que los pondría.
 - Córrela **una sola vez** de verdad. En la computadora de una persona, cada corrida arma un pedido de llaves
-  nuevo y deja inservible el anterior.
+  nuevo, lo manda al servidor y deja inservible el anterior.
 
 Si la orden termina con un `FALTA`, se puede repetir después de resolverlo: no duplica lo que ya hizo.
 
@@ -214,26 +218,48 @@ uno en uno:
 4. Desde ahí se sigue con gobernanza, en su sesión: los equipos y las personas, los demás agentes y las
    conexiones a las herramientas. Tu trabajo de instalar termina aquí.
 
+Dos cosas que conviene dejarle dichas a esa persona:
+
+- **Las llaves de cada persona salen solas.** Cuando una persona instala su computadora, su pedido de llaves
+  llega a este servidor por GitHub y el motor lo atiende en un minuto, sin que nadie lo lleve. Solo entrega las
+  llaves de la persona que tiene anotada esa cuenta de GitHub en el archivo de permisos.
+- **Los archivos de trabajo** (videos, imágenes, PDF) no van a GitHub. Gobernanza anota qué Drive usa cada
+  equipo, en la sección `drive` de su archivo de permisos, y después se reparte a los agentes con:
+
+  ```powershell
+  cd C:\<sistema>; node khala\arrancar.mjs archivos repartir
+  ```
+
+  Mientras no haya un Drive anotado, cada agente guarda en `C:\<sistema>\archivos`, solo en su computadora.
+
 ## Paso 6 · Lo que sigue en la computadora de una persona
 
-**6.1 · El pedido de llaves.** La orden termina con un bloque que empieza con «PEDIDO DE LLAVES». No es
-secreto. Dáselo entero a la persona y pídele que se lo mande a quien atiende el servidor de la empresa, por el
-medio que usen. Del servidor le va a volver otro bloque, «PAQUETE DE LLAVES», que termina con un texto largo
-después de «paquete:». Puede tardar: depende de quién atiende el servidor y de por dónde viaje. Mientras tanto no
-repitas la orden única.
+**6.1 · Las llaves llegan solas.** La orden termina con un bloque «PEDIDO DE LLAVES» y, debajo, «El pedido ya
+salió hacia el servidor». No hay que llevárselo a nadie. Dile a la persona que sus llaves están en camino y
+corre esto, que espera el paquete y lo recibe. Suele tardar uno o dos minutos; espera hasta veinte:
 
-**6.2 · Recibir las llaves.** El paquete viene cifrado y solo esta computadora lo puede abrir. Cuando la persona
-pegue ese bloque en la conversación, corre esto con el texto que viene después de «paquete:»:
+```powershell
+cd C:\<sistema>; node khala\arrancar.mjs instalar recibir --esperar
+```
+
+Guarda las llaves y las prueba, sin mostrarlas. Se corre una sola vez con éxito: al recibir, cierra el pedido.
+
+- Si termina diciendo que falta entrar con Google, las llaves ya quedaron guardadas: sigue el paso 6.2.
+- Si dice que el servidor cerró el pedido sin entregar, dice también por qué. Lo resuelve quien administra el
+  sistema en su empresa; después se arma un pedido nuevo con `node khala\arrancar.mjs instalar pedir` y se espera
+  otra vez.
+- Si dice que el paquete no llegó a tiempo, el pedido sigue abierto: se puede esperar otra vez con la misma
+  orden. Si pasa de nuevo, el servidor de la empresa puede estar apagado: que la persona avise.
+
+**Solo si el pedido no pudo salir solo** (la orden lo dice con un aviso), se lleva a mano: la persona le manda
+el bloque del pedido a quien administra el sistema, que le devuelve otro bloque, «PAQUETE DE LLAVES». Con el
+texto que viene después de «paquete:», sin mostrarlo en la conversación:
 
 ```powershell
 cd C:\<sistema>; node khala\arrancar.mjs instalar recibir --paquete "<texto de «paquete:»>"
 ```
 
-Guarda las llaves y las prueba, sin mostrarlas. Si el paquete llega en un archivo, pásale el texto de «paquete:»
-desde el archivo, sin mostrarlo en la conversación. `recibir` se corre una sola vez: cierra el pedido. Si termina
-diciendo que falta entrar con Google, las llaves ya quedaron guardadas y sigue el paso 6.3.
-
-**6.3 · La cuenta de Google.** Si el informe dice que falta entrar con Google, corre esto y dile a la persona
+**6.2 · La cuenta de Google.** Si el informe dice que falta entrar con Google, corre esto y dile a la persona
 que entre con su cuenta de la empresa en la página que se abre. Tiene diez minutos:
 
 ```powershell
@@ -245,6 +271,32 @@ Después comprueba la identidad. Tiene que responder «Bien», con el correo de 
 ```powershell
 cd C:\<sistema>; node khala\arrancar.mjs identidad ver
 ```
+
+**6.3 · Los archivos de trabajo.** Lo que pesa (videos, imágenes, PDF) no va a GitHub: va a una carpeta aparte.
+Mira qué pide esta computadora:
+
+```powershell
+cd C:\<sistema>; node khala\arrancar.mjs archivos ver
+```
+
+- Si dice que ningún agente tiene un Drive anotado, no hay nada que hacer: los archivos van a
+  `C:\<sistema>\archivos`. Avísale a la persona que esa carpeta está solo en esta computadora.
+- Si pide conectar un Drive, pregúntale a la persona si tiene Google Drive para escritorio abierto con la cuenta
+  de ese equipo. Mira qué carpetas de Drive hay, enséñaselas y, con la que ella diga, conéctala:
+
+  ```powershell
+  cd C:\<sistema>; node khala\arrancar.mjs archivos buscar
+  ```
+
+  ```powershell
+  cd C:\<sistema>; node khala\arrancar.mjs archivos conectar <equipo> --ruta "<carpeta de ese Drive>"
+  ```
+
+  Si no tiene Drive para escritorio, lo instala desde <https://www.google.com/drive/download/> y entra con la
+  cuenta del equipo; mientras tanto sus agentes guardan en `C:\<sistema>\archivos`.
+
+Dile a la persona, en una línea, dónde quedan sus archivos: cada agente tiene ahí tres carpetas,
+`archivos-entrada` para dejarle cosas, `archivos originales` y `archivos-salida` para lo que produce.
 
 **6.4 · Abrir los agentes.** Mira qué agentes le tocaron:
 
@@ -274,19 +326,28 @@ al que se vuelve para lo que sigue. Dile para qué sirve:
   cd C:\<sistema>; node khala\arrancar.mjs actualizar ver
   ```
 
-- **Un agente nuevo o una llave nueva** para la persona: se repite el paso 4, sin `--simular`. Baja lo que
-  falte y arma un pedido de llaves nuevo, que se atiende como en el paso 6.
-- **En el servidor, cuando llega el pedido de llaves de una persona.** Con el texto del pedido, corre esto y
-  devuélvele a esa persona el bloque «PAQUETE DE LLAVES» que sale, entero. El nombre de la persona es el que
-  trae el pedido en «persona:»:
+- **Una llave nueva** para la persona: se arma un pedido nuevo, que sale solo, y se espera como en el paso 6.1:
+
+  ```powershell
+  cd C:\<sistema>; node khala\arrancar.mjs instalar pedir
+  ```
+
+- **Un agente nuevo:** se repite el paso 4, sin `--simular`, y después el paso 6.1.
+- **Conectar o cambiar un Drive:** el paso 6.3.
+- **En el servidor,** los pedidos de llaves se atienden solos. Para ver qué haría con los que hay, o para
+  atenderlos a mano si el motor está apagado:
+
+  ```powershell
+  cd C:\<sistema>; node khala\arrancar.mjs instalar atender --simular
+  ```
+
+  Y si un pedido llegó por otro medio, porque no pudo salir solo, se arma su paquete con el texto de «publica:»
+  y se le devuelve a esa persona el bloque «PAQUETE DE LLAVES» que sale. El nombre de la persona es el que trae
+  el pedido en «persona:»; antes se compara el «codigo:» con ella, por otro medio:
 
   ```powershell
   cd C:\<sistema>; node khala\arrancar.mjs instalar sobres <persona> --publica "<texto de «publica:» del pedido>"
   ```
-
-  Antes, pídele a quien atiende el servidor que compare el «codigo:» del pedido con la persona que lo mandó,
-  por otro medio: así se sabe que el pedido es de ella. Si la orden dice que a esa persona le faltan llaves,
-  eso lo resuelve gerencia con gobernanza.
 
 ## Al terminar
 

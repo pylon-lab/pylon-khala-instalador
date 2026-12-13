@@ -62,7 +62,7 @@ function empresaNueva(porque) {
 // 1. La configuración de la empresa.
 const repo = ['instalacion', `${sistema}-instalacion`].find((r) => git(['clone', '--quiet', '--depth', '1', `${GITHUB}/${organizacion}/${r}.git`, path.join(paso, 'empresa')]).ok);
 if (!repo && servidor) empresaNueva(`${organizacion} todavía no tiene su repositorio de instalación: es una empresa nueva.`);
-if (!repo) salir(`esta computadora no puede leer ${organizacion}/instalacion ni ${organizacion}/${sistema}-instalacion. O la persona no conectó su cuenta de GitHub (gh auth login, y después gh auth setup-git), o no aceptó la invitación a la organización, o gerencia no la puso en un equipo.`);
+if (!repo) salir(`esta computadora no puede leer ${organizacion}/instalacion ni ${organizacion}/${sistema}-instalacion. O la persona no conectó su cuenta de GitHub (gh auth login, y después gh auth setup-git), o no aceptó la invitación a la organización, o quien administra el sistema todavía no le dio acceso.`);
 let conf;
 try { conf = JSON.parse(fs.readFileSync(path.join(paso, 'empresa', 'khala.json'), 'utf8')); } catch { salir(`${organizacion}/${repo} no trae un khala.json que se pueda leer.`); }
 if (conf.sistema !== sistema) salir(`${organizacion}/${repo} es del sistema «${conf.sistema}», no de «${sistema}».`);
@@ -76,7 +76,7 @@ const origen = k.origen || ORIGEN, version = path.join(paso, 'khala');
 const bajada = git(['-c', 'advice.detachedHead=false', 'clone', '--quiet', '--depth', '1', '--branch', 'v' + k.version, origen, version]);
 if (!bajada.ok) salir(`no se pudo bajar Khala ${k.version} de ${origen}: ${ultima(bajada.error)}`);
 const huella = git(['rev-parse', 'HEAD'], version).salida;
-if (huella !== k.huella) salir(`la huella no coincide: ${sistema} aprobó ${k.huella.slice(0, 10)} y la etiqueta v${k.version} trae ${huella.slice(0, 10)}. Alguien la movió después de la aprobación. No se corrió nada: avisa a gerencia.`);
+if (huella !== k.huella) salir(`la huella no coincide: ${sistema} aprobó ${k.huella.slice(0, 10)} y la etiqueta v${k.version} trae ${huella.slice(0, 10)}. Alguien la movió después de la aprobación. No se corrió nada: avisa a quien administra el sistema.`);
 const programa = path.join(version, 'paquetes', 'core', 'programa', 'instalar.mjs');
 if (!fs.existsSync(programa)) salir(`Khala ${k.version} no trae su instalador (${programa}).`);
 console.log(`Khala ${k.version}, la versión que aprobó ${sistema}, bajada y con la huella comprobada. Sigue su instalador:\n`);

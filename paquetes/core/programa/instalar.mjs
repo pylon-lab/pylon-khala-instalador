@@ -28,6 +28,11 @@
 //   En la computadora nueva   node instalar.mjs recibir --paquete <texto>
 //                             Guarda las llaves, cierra el pedido, las prueba y comprueba la identidad.
 //
+// Desde el 12-dic-2026 el pedido y el paquete viajan solos, por el repositorio de instalación de la empresa, y
+// las dos órdenes del medio no hacen falta: «computadora» manda el pedido, el motor del servidor lo atiende
+// («atender») y la computadora recibe con «recibir --esperar». «pedir» arma y manda un pedido nuevo sin repetir
+// la instalación. Las órdenes de arriba, a mano, siguen sirviendo cuando GitHub no está a la mano.
+//
 // Además, en el servidor:     node instalar.mjs estado <persona>     qué tiene lista esa persona y qué le falta.
 //
 // Ningún paso muestra una llave. No inicia sesión por nadie: si falta la cuenta de GitHub o la sesión de
@@ -40,6 +45,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { instalacion, nombreLimpio, personaDeGit, abrirLlave, guardarLlave, conexionDe, equiposConLlave, leemeDe } from './comun.mjs';
 import { leerPermisos, derechosDe } from './panel-datos.mjs';
+import { driveDelAgente, conectados } from './archivos.mjs';
 
 class Falla extends Error {}
 const fallar = (t) => { throw new Falla(t); };
@@ -55,6 +61,7 @@ const informe = [];
 const bien = (t) => { informe.push('  bien   ' + t); };
 const falta = (t) => { informe.push('  FALTA  ' + t); };
 const aviso = (t) => { informe.push('  aviso  ' + t); };
+const seHaria = (t, simular) => { if (simular) informe.push('  haría  ' + t); return !simular; };
 let faltas = 0;
 
 // ---------- programas de la computadora ----------
@@ -106,6 +113,40 @@ function firmaDeGit(git, haria) {
   return actual;
 }
 
+// ---------- el pedido de llaves, por GitHub ----------
+// El pedido de llaves de una computadora y su paquete viajan solos, por el repositorio de instalación de la
+// empresa. El pedido es un «issue» de ese repositorio: lo abre la cuenta de GitHub de la persona, y es GitHub
+// quien dice qué cuenta lo abrió. El servidor lo atiende («atender», que el motor corre en cada pasada): busca en
+// el archivo de permisos de quién es esa cuenta, arma el paquete con las llaves de esa persona, cifrado para la
+// llave pública del pedido, y lo sube a la carpeta «entregas» del mismo repositorio, donde solo escribe gerencia.
+// La computadora lo espera ahí («recibir --esperar»). El pedido es público y el paquete solo lo abre la
+// computadora que lo pidió: nada de esto muestra una llave.
+const TITULO_PEDIDO = 'Pedido de llaves', DIAS_DE_ENTREGA = 7;
+const ultimaLinea = (t) => String(t || '').trim().split(/\r?\n/).pop();
+// Arma un pedido nuevo en esta computadora: la llave privada se guarda cifrada y de aquí no sale.
+function nuevoPedido(llaves, git) {
+  const par = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
+  guardarLlave(path.join(llaves, 'pedido.privada'), par.privateKey.export({ type: 'pkcs8', format: 'pem' }));
+  fs.rmSync(path.join(llaves, 'pedido.json'), { force: true });
+  const der = par.publicKey.export({ type: 'spki', format: 'der' });
+  const quien = correr(git, ['config', '--global', 'user.email']).salida.toLowerCase();
+  return { codigo: codigoDe(der), bloque: ['PEDIDO DE LLAVES', 'computadora: ' + os.hostname(), 'persona: ' + (nombreLimpio(quien.split('@')[0]) || '(sin correo)'), 'codigo: ' + codigoDe(der), 'publica: ' + der.toString('base64')].join('\n') };
+}
+// El repositorio de instalación de la empresa, como «organización/nombre», leído de su copia en esta computadora.
+function repoDe(git, copia) {
+  const m = correr(git, ['remote', 'get-url', 'origin'], { cwd: copia }).salida.replace(/[\\/]+$/, '').replace(/\.git$/i, '').match(/([A-Za-z0-9][A-Za-z0-9-]*)[\\/]([A-Za-z0-9._-]+)$/);
+  return m ? m[1] + '/' + m[2] : '';
+}
+// Manda el pedido al servidor. Devuelve lo que se le dice a la persona.
+function enviarPedido(gh, repo, pedido, llaves, arranque) {
+  const r = gh && repo ? correr(gh, ['api', `repos/${repo}/issues`, '-f', `title=${TITULO_PEDIDO} · ${pedido.codigo}`, '-f', 'body=' + pedido.bloque, '--jq', '.number'], { timeout: 60000 }) : { ok: false, salida: '', error: '' };
+  const numero = Number(r.salida);
+  if (!r.ok || !numero) return ['', `  aviso  el pedido no pudo salir solo hacia el servidor${r.error ? ' (' + ultimaLinea(r.error) + ')' : ''}. Se lleva a mano: se le pasa este bloque a quien administra el sistema, y lo que devuelva se recibe con «recibir --paquete».`];
+  fs.writeFileSync(path.join(llaves, 'pedido.json'), JSON.stringify({ repo, numero, codigo: pedido.codigo }, null, 2) + '\n');
+  return ['', `El pedido ya salió hacia el servidor: es el n.º ${numero} de ${repo}. El servidor lo atiende solo, en unos minutos.`, `Para recibir las llaves: node "${arranque}" instalar recibir --esperar`];
+}
+const firmaPara = (git, carpetas) => ['user.name', 'user.email'].flatMap((k) => { const v = carpetas.filter((d) => fs.existsSync(d)).map((d) => correr(git, ['config', k], { cwd: d }).salida).find(Boolean); return v ? ['-c', `${k}=${v}`] : []; });
+
 // ---------- computadora ----------
 function computadora() {
   const organizacion = opcion('organizacion'), sistema = opcion('sistema');
@@ -127,7 +168,7 @@ function computadora() {
   // El repositorio de instalación de la empresa se llama «instalacion»; el de antes, «<sistema>-instalacion».
   const lee = (repo) => correr(git, ['ls-remote', '--exit-code', enGitHub(organizacion, repo), 'HEAD'], { env: SIN_PREGUNTAR, timeout: 30000 }).ok;
   const repoInstalacion = ['instalacion', `${sistema}-instalacion`].find(lee);
-  if (!repoInstalacion) { falta(`la cuenta ${yo.salida} no puede leer ${organizacion}/instalacion ni ${organizacion}/${sistema}-instalacion. O no aceptó la invitación a la organización, o gerencia no la puso en un equipo, o falta: gh auth setup-git`); faltas++; return; }
+  if (!repoInstalacion) { falta(`la cuenta ${yo.salida} no puede leer ${organizacion}/instalacion ni ${organizacion}/${sistema}-instalacion. O no aceptó la invitación a la organización, o quien administra el sistema todavía no le dio acceso, o falta: gh auth setup-git`); faltas++; return; }
   bien(`lee ${organizacion}/${repoInstalacion}`);
 
   // 3. Quién es la persona
@@ -231,17 +272,39 @@ function computadora() {
   // 6, en la forma nueva: Claude pasa a cargar los paquetes desde la versión bajada, en cada agente.
   if (nueva && haria('hacer que Claude cargue los paquetes de cada agente desde la versión bajada')) subOrden('usar');
 
+  // Los archivos de trabajo: lo que pesa no va a GitHub. Cada agente trae anotado el Drive de su equipo, si la
+  // empresa lo anotó; dónde está ese Drive en esta computadora lo dice la persona, con «archivos.mjs conectar».
+  if (!simular && fs.existsSync(agentes)) {
+    const piden = new Map(), ya = conectados({ raiz }), local = path.join(raiz, 'archivos');
+    for (const a of fs.readdirSync(agentes)) { const suyo = driveDelAgente(path.join(agentes, a)); if (suyo) piden.set(suyo.equipo, suyo.drive); }
+    if (!piden.size) bien(`archivos de trabajo: van a ${local}, solo en esta computadora. La empresa no anotó ningún Drive`);
+    for (const [equipo, drive] of piden) {
+      if (ya[equipo] && fs.existsSync(ya[equipo])) bien(`archivos de trabajo: el Drive «${drive}» está en ${ya[equipo]}`);
+      else aviso(`archivos de trabajo: falta conectar el Drive «${drive}», el del equipo ${equipo}. Mientras tanto esos agentes guardan en ${local}, solo en esta computadora. Se conecta con: node "${path.join(raiz, 'khala', 'arrancar.mjs')}" archivos conectar ${equipo} --ruta <carpeta de ese Drive>`);
+    }
+  }
+
   // Si la empresa exige la cuenta de Google, el último paso lo hace la persona en el navegador: se le avisa desde
   // ahora, para que no la sorprenda después de recibir las llaves.
   try { if ((JSON.parse(fs.readFileSync(path.join(nueva ? copia : raiz, 'khala.json'), 'utf8')).identidad || {}).google) aviso('después de recibir las llaves queda un paso que hace la persona, en el navegador: entrar con su cuenta de Google de la empresa. Conviene tenerla a mano'); } catch { /* sin configuración a la vista: no se avisa */ }
 
-  // 7. El pedido de llaves
-  if (faltas || simular) return;
-  const par = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
-  guardarLlave(path.join(raiz, 'llaves', 'pedido.privada'), par.privateKey.export({ type: 'pkcs8', format: 'pem' }));
-  const der = par.publicKey.export({ type: 'spki', format: 'der' });
-  const quien = correr(git, ['config', '--global', 'user.email']).salida.toLowerCase();
-  return ['', 'PEDIDO DE LLAVES', 'computadora: ' + os.hostname(), 'persona: ' + (nombreLimpio(quien.split('@')[0]) || '(sin correo)'), 'codigo: ' + codigoDe(der), 'publica: ' + der.toString('base64')].join('\n');
+  // 7. El pedido de llaves. En la forma nueva sale solo hacia el servidor, por el repositorio de instalación.
+  const armar = haria(nueva ? 'armar el pedido de llaves y mandarlo al servidor, que lo atiende solo' : 'armar el pedido de llaves');
+  if (faltas || !armar) return;
+  const pedido = nuevoPedido(path.join(raiz, 'llaves'), git);
+  const envio = nueva ? enviarPedido(gh, `${organizacion}/${repoInstalacion}`, pedido, path.join(raiz, 'llaves'), path.join(raiz, 'khala', 'arrancar.mjs')) : [];
+  return ['', pedido.bloque, ...envio].join('\n');
+}
+
+// ---------- pedir (computadora ya instalada) ----------
+// Un pedido nuevo sin repetir la instalación: cuando a la persona le crearon otra llave, o el pedido anterior se
+// perdió. Deja sin efecto el pedido anterior de esta computadora.
+function pedir(inst) {
+  const git = buscar('git'), gh = buscarGh(), copia = path.join(inst.raiz, 'khala', 'instalacion');
+  if (!git) fallar('falta git.');
+  const pedido = nuevoPedido(inst.llaves, git);
+  const repo = fs.existsSync(path.join(copia, '.git')) ? repoDe(git, copia) : '';
+  return [pedido.bloque, ...enviarPedido(gh, repo, pedido, inst.llaves, path.join(inst.raiz, 'khala', 'arrancar.mjs'))].join('\n');
 }
 
 // ---------- servidor (una empresa nueva) ----------
@@ -426,6 +489,11 @@ const LEEME_CONEXIONES = (sistema) => [
 function sobres(inst) {
   const persona = nombreLimpio(suelto || ''), publica = opcion('publica');
   if (!persona || !publica) fallar('uso: instalar.mjs sobres <persona> --publica <texto del pedido>');
+  const p = armarPaquete(inst, persona, publica);
+  return ['PAQUETE DE LLAVES', 'persona: ' + persona, 'codigo: ' + p.codigo, 'trae: ' + p.nombres.join(', '), 'paquete: ' + p.texto].join('\n');
+}
+// El paquete de una persona: cada una de sus llaves en su sobre, cifrado para la llave pública del pedido.
+function armarPaquete(inst, persona, publica) {
   if (persona === 'sistema') fallar('la llave de reserva no sale del servidor.');
   let der, clave;
   try { der = Buffer.from(publica, 'base64'); clave = crypto.createPublicKey({ key: der, type: 'spki', format: 'der' }); } catch { fallar('la llave pública no se entiende: cópiala entera.'); }
@@ -449,13 +517,125 @@ function sobres(inst) {
     if (!llave) fallar('no se pudo abrir ' + nombre);
     dentro[nombre] = crypto.publicEncrypt({ key: clave, ...OAEP }, Buffer.from(JSON.stringify({ nombre, llave }), 'utf8')).toString('base64');
   }
-  return ['PAQUETE DE LLAVES', 'persona: ' + persona, 'codigo: ' + codigoDe(der), 'trae: ' + nombres.join(', '), 'paquete: ' + Buffer.from(JSON.stringify(dentro), 'utf8').toString('base64')].join('\n');
+  return { codigo: codigoDe(der), nombres, texto: Buffer.from(JSON.stringify(dentro), 'utf8').toString('base64') };
+}
+
+// ---------- atender (servidor) ----------
+// Atiende los pedidos de llaves que llegaron al repositorio de instalación. Lo corre el motor en cada pasada; a
+// mano sirve igual, y con --simular dice lo que haría. A cada pedido le responde en el mismo «issue» y lo cierra:
+// ahí queda dicho, para gerencia, a qué computadora se le entregaron las llaves de quién.
+function atender(inst) {
+  const simular = tiene('simular');
+  if (!inst.todo.servidor) fallar('los pedidos de llaves se atienden en el servidor de la empresa.');
+  const git = buscar('git'), gh = buscarGh(), copia = path.join(inst.raiz, 'khala', 'instalacion');
+  if (!git || !gh) fallar('faltan git o GitHub CLI en el servidor.');
+  if (!fs.existsSync(path.join(copia, '.git'))) fallar('este servidor no tiene la copia del repositorio de instalación (khala\\instalacion): los pedidos se atienden a mano, con «sobres».');
+  const repo = repoDe(git, copia);
+  if (!repo) fallar('no se sabe cuál es el repositorio de instalación de la empresa: su copia no dice de dónde vino.');
+  const lista = correr(gh, ['api', `repos/${repo}/issues?state=open&per_page=100`], { timeout: 60000 });
+  if (!lista.ok) {
+    // Un repositorio con los «issues» apagados no puede recibir pedidos: se le encienden.
+    const tieneIssues = correr(gh, ['api', `repos/${repo}`, '--jq', '.has_issues'], { timeout: 60000 });
+    if (tieneIssues.ok && tieneIssues.salida === 'false') {
+      if (!seHaria(`permitir que ${repo} reciba pedidos de llaves`, simular)) return;
+      correr(gh, ['api', '-X', 'PATCH', `repos/${repo}`, '-F', 'has_issues=true', '--jq', '.has_issues'], { timeout: 60000 }).ok ? bien(`${repo} ya puede recibir pedidos de llaves`) : (falta(`no se pudo permitir que ${repo} reciba pedidos de llaves`), faltas++);
+      return;
+    }
+    falta(`no se pudieron leer los pedidos de ${repo}: ${ultimaLinea(lista.error) || 'GitHub no respondió'}`); faltas++; return;
+  }
+  let abiertos;
+  try { abiertos = JSON.parse(lista.salida || '[]'); } catch { falta('GitHub respondió algo que no se entiende al pedirle los pedidos'); faltas++; return; }
+  const pedidos = abiertos.filter((p) => !p.pull_request && String(p.title || '').startsWith(TITULO_PEDIDO));
+  const carpeta = path.join(copia, 'entregas');
+  const campo = (texto, c) => ((String(texto || '').replace(/\r\n/g, '\n').match(new RegExp('^' + c + ':[ \\t]*(.+)$', 'm')) || [])[1] || '').trim();
+  // Las entregas de más de siete días se borran: quien las pidió ya las recibió, o tiene que pedir de nuevo.
+  const viejas = () => (fs.existsSync(carpeta) ? fs.readdirSync(carpeta) : []).filter((a) => /^[0-9A-F]{4}-[0-9A-F]{4}\.txt$/.test(a)).filter((a) => { const d = Date.parse(campo(fs.readFileSync(path.join(carpeta, a), 'utf8'), 'armado')); return d && Date.now() - d > DIAS_DE_ENTREGA * 86400000; });
+  if (!pedidos.length && !viejas().length) return;
+  if (!simular) correr(git, ['pull', '--quiet', '--rebase', '--autostash'], { cwd: copia, env: SIN_PREGUNTAR, timeout: 60000 });
+  const permisos = leerPermisos(path.join(inst.raiz, 'agentes', 'sistema-gobernanza', 'datos', 'permisos.yaml'));
+  const responder = (p, texto) => { correr(gh, ['api', `repos/${repo}/issues/${p.number}/comments`, '-f', 'body=' + texto, '--jq', '.id'], { timeout: 60000 }); return correr(gh, ['api', '-X', 'PATCH', `repos/${repo}/issues/${p.number}`, '-f', 'state=closed', '--jq', '.state'], { timeout: 60000 }).ok; };
+  const listos = [];
+  for (const p of pedidos) {
+    const cuenta = String((p.user || {}).login || ''), computadora = campo(p.body, 'computadora').replace(/[^\w .-]/g, '').slice(0, 60) || '(sin nombre)';
+    const ella = permisos.personas.find((x) => x.github && x.github.toLowerCase() === cuenta.toLowerCase());
+    const publica = campo(p.body, 'publica'), codigo = campo(p.body, 'codigo');
+    let paquete = null, por = '';
+    if (!permisos.existe) por = 'el servidor no encuentra su archivo de permisos';
+    else if (!ella) por = `la cuenta de GitHub ${cuenta || '(desconocida)'} no está anotada en los permisos de ${inst.sistema}`;
+    else if (!/^[0-9A-F]{4}-[0-9A-F]{4}$/.test(codigo) || !publica) por = 'el pedido llegó incompleto';
+    else {
+      try { paquete = armarPaquete(inst, ella.corta, publica); } catch (e) { if (!(e instanceof Falla)) throw e; por = e.message; }
+      if (paquete && paquete.codigo !== codigo) { paquete = null; por = 'el código del pedido no corresponde a su llave pública'; }
+    }
+    if (!paquete) {
+      if (!seHaria(`rechazar el pedido n.º ${p.number}, de la cuenta ${cuenta}: ${por}`, simular)) continue;
+      responder(p, `No se entregaron llaves: ${por}. Lo resuelve quien administra el sistema; después se hace el pedido de nuevo.`) ? aviso(`pedido n.º ${p.number}, de la cuenta ${cuenta}, rechazado: ${por}`) : (falta(`no se pudo responder el pedido n.º ${p.number}`), faltas++);
+      continue;
+    }
+    if (!seHaria(`entregar a ${computadora} las llaves de ${ella.corta} (pedido n.º ${p.number}): ${paquete.nombres.join(', ')}`, simular)) continue;
+    fs.mkdirSync(carpeta, { recursive: true });
+    fs.writeFileSync(path.join(carpeta, codigo + '.txt'), ['PAQUETE DE LLAVES', 'persona: ' + ella.corta, 'computadora: ' + computadora, 'codigo: ' + codigo, 'trae: ' + paquete.nombres.join(', '), 'armado: ' + new Date().toISOString(), 'paquete: ' + paquete.texto, ''].join('\n'));
+    listos.push({ p, cuenta, persona: ella.corta, computadora, codigo, nombres: paquete.nombres });
+  }
+  const borrar = viejas();
+  if (borrar.length && !seHaria(`borrar ${borrar.length} entregas de más de ${DIAS_DE_ENTREGA} días`, simular)) return;
+  if (simular) return;
+  for (const a of borrar) fs.rmSync(path.join(carpeta, a));
+  if (!listos.length && !borrar.length) return;
+  const firma = firmaPara(git, [copia, path.join(inst.raiz, 'agentes', 'sistema-gobernanza')]);
+  correr(git, ['add', '-A', '--', 'entregas'], { cwd: copia });
+  if (correr(git, ['status', '--porcelain', '--', 'entregas'], { cwd: copia }).salida) {
+    const mensaje = listos.length ? 'Llaves entregadas: ' + listos.map((l) => `${l.persona} en ${l.computadora}`).join(', ') : 'Entregas de llaves vencidas, borradas';
+    const c = correr(git, [...firma, 'commit', '--quiet', '-m', mensaje, '--', 'entregas'], { cwd: copia });
+    if (!c.ok) { falta('no se pudo guardar la entrega: ' + ultimaLinea(c.error)); faltas++; return; }
+  }
+  const subio = correr(git, [...firma, 'pull', '--quiet', '--rebase', '--autostash'], { cwd: copia, env: SIN_PREGUNTAR, timeout: 60000 }).ok && correr(git, ['push', '--quiet'], { cwd: copia, env: SIN_PREGUNTAR, timeout: 60000 }).ok;
+  if (!subio) { falta('las entregas quedaron guardadas en el servidor y no se pudieron subir: se intenta de nuevo en la próxima pasada'); faltas++; return; }
+  for (const l of listos) {
+    responder(l.p, `Llaves entregadas a la computadora ${l.computadora}. El paquete está en entregas/${l.codigo}.txt de este repositorio, cifrado para esa computadora: nadie más lo puede abrir. Trae: ${l.nombres.join(', ')}.`)
+      ? bien(`llaves de ${l.persona} entregadas a ${l.computadora} (pedido n.º ${l.p.number}, de la cuenta ${l.cuenta}): ${l.nombres.join(', ')}`)
+      : (falta(`la entrega de ${l.persona} se subió y no se pudo cerrar su pedido n.º ${l.p.number}`), faltas++);
+  }
+  if (borrar.length) bien(`se borraron ${borrar.length} entregas de más de ${DIAS_DE_ENTREGA} días`);
 }
 
 // ---------- recibir (computadora nueva) ----------
+// Espera el paquete que el servidor deja en la carpeta «entregas» del repositorio de instalación. Esa carpeta
+// solo la escribe quien puede escribir en ese repositorio, que es gerencia: por eso se le cree. Mira cada quince
+// segundos, hasta veinte minutos (--minutos). Si el servidor cerró el pedido sin entregar, dice por qué.
+async function esperarPaquete(inst) {
+  const privadaEn = path.join(inst.llaves, 'pedido.privada'), copia = path.join(inst.raiz, 'khala', 'instalacion');
+  if (!fs.existsSync(privadaEn)) fallar('no hay un pedido abierto en esta computadora: se arma con «instalar.mjs pedir».');
+  if (!fs.existsSync(path.join(copia, '.git'))) fallar('esta instalación no tiene la copia del repositorio de instalación (khala\\instalacion): el paquete se recibe a mano, con --paquete.');
+  const git = buscar('git'), gh = buscarGh();
+  if (!git) fallar('falta git.');
+  const codigo = codigoDe(crypto.createPublicKey(abrirLlave(privadaEn)).export({ type: 'spki', format: 'der' }));
+  let pedido = null;
+  try { pedido = JSON.parse(fs.readFileSync(path.join(inst.llaves, 'pedido.json'), 'utf8')); } catch { /* el pedido no salió solo */ }
+  if (!pedido || pedido.codigo !== codigo) fallar('el pedido de esta computadora no salió hacia el servidor. Se manda de nuevo con «instalar.mjs pedir», o se lleva a mano y se recibe con --paquete.');
+  const minutos = Math.max(1, Number(opcion('minutos')) || 20), hasta = Date.now() + minutos * 60000, cada = Number(process.env.KHALA_ESPERA_MS) || 15000;
+  const llego = () => {
+    correr(git, ['pull', '--quiet', '--ff-only'], { cwd: copia, env: SIN_PREGUNTAR, timeout: 60000 });
+    const archivo = path.join(copia, 'entregas', codigo + '.txt');
+    return fs.existsSync(archivo) ? ((fs.readFileSync(archivo, 'utf8').replace(/\r\n/g, '\n').match(/^paquete: (\S+)$/m) || [])[1] || '') : '';
+  };
+  for (;;) {
+    let paquete = llego();
+    if (paquete) { bien(`el paquete llegó del servidor (pedido n.º ${pedido.numero}, código ${codigo})`); return paquete; }
+    const estado = gh ? correr(gh, ['api', `repos/${pedido.repo}/issues/${pedido.numero}`, '--jq', '.state'], { timeout: 60000 }) : { ok: false };
+    if (estado.ok && estado.salida === 'closed') {
+      paquete = llego();
+      if (paquete) { bien(`el paquete llegó del servidor (pedido n.º ${pedido.numero}, código ${codigo})`); return paquete; }
+      const dicho = correr(gh, ['api', `repos/${pedido.repo}/issues/${pedido.numero}/comments`, '--jq', '.[-1].body'], { timeout: 60000 }).salida;
+      fallar('el servidor cerró el pedido sin entregar las llaves. ' + (dicho || 'No dijo por qué: pregúntale a quien administra el sistema.'));
+    }
+    if (Date.now() > hasta) fallar(`el paquete no llegó en ${minutos} minutos. El pedido n.º ${pedido.numero} sigue abierto: se puede esperar otra vez con la misma orden. Si el servidor de la empresa está apagado, avisa a quien administra el sistema.`);
+    await new Promise((r) => setTimeout(r, cada));
+  }
+}
 async function recibir(inst) {
-  const paquete = opcion('paquete');
-  if (!paquete) fallar('uso: instalar.mjs recibir --paquete <texto>');
+  const paquete = tiene('esperar') ? await esperarPaquete(inst) : opcion('paquete');
+  if (!paquete) fallar('uso: instalar.mjs recibir --esperar   (el paquete llega solo, del servidor)   ·   instalar.mjs recibir --paquete <texto>');
   const privadaEn = path.join(inst.llaves, 'pedido.privada');
   if (!fs.existsSync(privadaEn)) fallar('no hay un pedido abierto en esta computadora: corre primero «computadora».');
   const pem = abrirLlave(privadaEn);
@@ -470,6 +650,7 @@ async function recibir(inst) {
   }
   for (const [nombre, llave] of Object.entries(abiertas)) { guardarLlave(path.join(inst.llaves, nombre + '.llave'), llave); bien('llave guardada: ' + nombre); }
   fs.rmSync(privadaEn);
+  fs.rmSync(path.join(inst.llaves, 'pedido.json'), { force: true });
   bien('pedido cerrado');
 
   // Probar cada herramienta con la llave recién guardada.
@@ -541,8 +722,10 @@ async function principal() {
     if (!inst) fallar('esta carpeta no está dentro de una instalación de Khala: falta el archivo khala.json. Córrelo desde la carpeta de la instalación o desde la de un agente.');
     if (orden === 'sobres') salida = sobres(inst);
     else if (orden === 'recibir') await recibir(inst);
+    else if (orden === 'pedir') salida = pedir(inst);
+    else if (orden === 'atender') atender(inst);
     else if (orden === 'estado') estado(inst);
-    else fallar('órdenes: computadora, servidor, sobres, recibir, estado.');
+    else fallar('órdenes: computadora, servidor, pedir, recibir, atender, sobres, estado.');
   }
   if (informe.length) console.log(informe.join('\n'));
   if (salida) console.log(salida);

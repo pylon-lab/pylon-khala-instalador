@@ -537,6 +537,28 @@ function publicarPermisos(ahora) {
   m.permisos_fallo = vista;
 }
 
+// ---- los pedidos de llaves, atendidos solos ----
+// La computadora de una persona deja su pedido de llaves en el repositorio de instalación de la empresa. En cada
+// pasada el motor corre «instalar.mjs atender», que arma el paquete de quien lo pidió y lo sube cifrado. Lo que
+// entrega y lo que rechaza queda anotado aquí, y se avisa si el método tiene «llaves» entre sus avisos. Solo en
+// el servidor de una instalación con la forma nueva; con el motor en pausa no atiende.
+function atenderPedidos() {
+  const m = estado.motor;
+  if (!inst.todo.servidor || !fs.existsSync(path.join(inst.raiz, 'khala', 'instalacion', '.git'))) return;
+  const r = spawnSync(process.execPath, [process.env.KHALA_INSTALAR || path.join(AQUI, 'instalar.mjs'), 'atender'], { cwd: inst.raiz, encoding: 'utf8', windowsHide: true, timeout: 5 * 60000, env: { ...process.env, CLAUDE_PROJECT_DIR: '', KHALA_AGENTE: '' } });
+  const salida = ((r.stdout || '') + '\n' + (r.stderr || '')).trim();
+  for (const l of salida.split(/\r?\n/)) {
+    // El primer renglón llega sin su sangría, porque la salida se recorta.
+    const entrega = l.match(/^ {0,2}bien {3}(llaves de .+)$/), rechazo = l.match(/^ {0,2}aviso {2}(pedido n\.º .+)$/);
+    if (entrega) { anotar('motor', 'entregó llaves', entrega[1]); avisar('llaves', 'El servidor entregó llaves a una computadora.', entrega[1]); }
+    if (rechazo) { anotar('motor', 'rechazó un pedido de llaves', rechazo[1]); avisar('llaves', 'El servidor rechazó un pedido de llaves.', rechazo[1]); }
+  }
+  if (r.status === 0) { m.pedidos_fallo = ''; return; }
+  const falla = salida.split(/\r?\n/).filter((l) => /FALTA|^instalar: /.test(l)).join(' · ').slice(0, 600) || 'el programa terminó con error';
+  if (m.pedidos_fallo !== falla) { anotar('motor', 'no pudo atender los pedidos de llaves', falla); avisar('fallas', 'El motor no pudo atender los pedidos de llaves.', falla + '\n\nVuelve a intentar en cada pasada. A mano: instalar.mjs atender'); }
+  m.pedidos_fallo = falla;
+}
+
 // ---- la versión de Khala del servidor, al día sola ----
 // Una vez al día el motor mira si la empresa aprobó una versión de Khala distinta de la que usa el servidor y,
 // si es así, la baja y hace que Claude la use: «actualizar.mjs al-dia». Solo en una instalación con la forma
@@ -645,6 +667,7 @@ async function pasada() {
   // Con el relevo pendiente no se empieza nada nuevo: solo sale lo que ya estaba en la fila.
   if (debeIrse()) { if (!quieto) despachar(metodo); return guardar(); }
   await vigilarConexiones(ahora);
+  if (!fs.existsSync(en('pausa'))) atenderPedidos(); // las llaves de una computadora nueva no esperan a que haya rutinas
   if (quieto) return guardar();
   publicarPermisos(ahora);
   revisarVersion(ahora);
