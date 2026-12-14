@@ -43,6 +43,8 @@ description: Cierra la sesión de trabajo con el cerebro - escribe el resumen, l
    - Si la salud muestra un `ERROR`, arréglalo y ejecuta `BRAIN guardar --mensaje "arreglos de salud"`.
    - Si dice que no se pudo subir, díselo a la persona: el cerebro quedó guardado solo en esta
      computadora.
+   - Si dice que las reglas de empresa cambiaron, lee `reglas-de-empresa.md` entero: si la sesión
+     sigue, mandan desde ya.
 
 6. **Dile a la persona, en dos líneas,** qué quedó guardado y qué quedó pendiente.
 

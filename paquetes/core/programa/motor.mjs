@@ -311,6 +311,11 @@ async function despertar(t, metodo) {
   const args = ['-p', t.instruccion + rutasDeLaCorrida(p.rutas), '--output-format', 'json', '--permission-mode', metodo.permisos.modo, '--model', modelo, '--setting-sources', 'project,local', '--max-budget-usd', String(metodo.limites.dolares_por_corrida)];
   if (p.permite.length) args.push('--allowedTools', ...p.permite);
   if (p.niega.length) args.push('--disallowedTools', ...p.niega);
+  // Las reglas de empresa del agente, al día antes de abrirlo (13-dic-2026). El gancho del cerebro también lo hace
+  // al abrir, antes de que se lea el CLAUDE.md (comprobado sin pantalla); esto queda de respaldo, por si el gancho
+  // no corre.
+  const brain = paquete('brain', t.dirAgente);
+  if (brain) await correr(process.execPath, [path.join(brain, 'programa', 'brain.mjs'), 'reglas'], { cwd: t.dirAgente, env: entorno({}), minutos: 1 });
   const guion = /\.m?js$/i.test(exe);
   const r = await correr(guion ? process.execPath : exe, guion ? [exe, ...args] : args, { cwd: t.dirAgente, env: entorno({ KHALA_AGENTE: t.agente, KHALA_RUTINA: t.clave }), minutos: t.minutos });
   if (r.vencio) return { ok: false, texto: `pasaron ${t.minutos} minutos y no terminó: se cortó` };

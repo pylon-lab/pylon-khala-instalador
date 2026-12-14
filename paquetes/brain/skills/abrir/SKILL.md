@@ -20,7 +20,8 @@ Usa esta skill cuando ese bloque no está, o cuando la persona quiere ver qué c
    ```
 
    El programa está en la carpeta `programa/` del paquete, dos niveles arriba de la carpeta de esta
-   skill. Trae los cambios de git y muestra `CEREBRO.md`, el índice y las novedades.
+   skill. Trae los cambios de git, también los del cerebro de empresa, pone al día la copia de las reglas
+   de empresa y muestra `CEREBRO.md`, el índice y las novedades.
 
 2. Lee lo que mostró. Guarda dos datos para el resto de la sesión:
    - **Sesión:** el nombre de esta sesión. Va en `--sesion` cada vez que anotes o cierres.
@@ -35,6 +36,9 @@ Usa esta skill cuando ese bloque no está, o cuando la persona quiere ver qué c
 
 4. Si la línea «Git» dice que no se pudieron traer los cambios, no sigas como si nada: avisa antes de
    cambiar páginas.
+
+5. Si el programa dice que las reglas de empresa cambiaron, lee `reglas-de-empresa.md` entero antes de
+   seguir, y dile a la persona en una línea qué cambió. Mandan desde ese momento.
 
 ## Qué no se lee al abrir
 

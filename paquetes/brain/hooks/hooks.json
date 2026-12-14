@@ -1,5 +1,5 @@
 {
-  "description": "Carga el cerebro al abrir la sesión y guarda lo anotado antes de compactar y al salir.",
+  "description": "Carga el cerebro al abrir la sesión y guarda lo anotado antes de compactar y al salir. En los tres trae lo último del cerebro de empresa y pone al día la copia de sus reglas.",
   "hooks": {
     "SessionStart": [
       {

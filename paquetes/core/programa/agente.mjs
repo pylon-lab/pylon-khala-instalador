@@ -265,6 +265,32 @@ function publicarPermisos(inst) {
 }
 
 // Crea un agente a partir de su definición. «extra» son archivos de más para su carpeta, por ruta.
+// Las reglas obligatorias llegan con su texto (13-dic-2026). Las arma el paquete `brain`:
+// las de la empresa para cada clase en `area-empresa/brain/reglas/<clase>.md` y las del agente en
+// `brain/reglas.md`. Claude y Gemini las cargan con `@` desde su propio archivo (CLAUDE.md, GEMINI.md), como el
+// AGENTS.md: así vuelven a cargarse cuando una conversación larga se resume. Las de empresa se cargan desde
+// `reglas-de-empresa.md`, una copia dentro del agente que pone al día el paquete `brain`: Claude Code no carga un
+// archivo de fuera de la carpeta sin aprobarlo en cada computadora, y sin pantalla no lo carga nunca. Codex no
+// entiende el `@`: el AGENTS.md le dice que las lea, y él sí puede leer el original.
+const reglasDeEmpresa = (clase) => `../area-empresa/brain/reglas/${String(clase || '').toLowerCase()}.md`;
+
+function cargaDeReglas(clase, nombre) {
+  if (nombre === 'area-empresa') return `@AGENTS.md\n@brain/reglas/${String(clase || '').toLowerCase()}.md\n`;
+  return '@AGENTS.md\n@reglas-de-empresa.md\n@brain/reglas.md\n';
+}
+
+function seccionReglas(clase) {
+  return `## Reglas obligatorias
+
+Tienes dos archivos de reglas que se cumplen siempre: las de la empresa para tu clase, en
+\`${reglasDeEmpresa(clase)}\`, y las tuyas, en \`brain/reglas.md\`. Las de la empresa mandan sobre las tuyas.
+
+- Si eres Claude, ya las cargó tu CLAUDE.md (las de la empresa, desde su copia \`reglas-de-empresa.md\`): están más arriba.
+- Si eres Gemini, ya las cargó tu GEMINI.md.
+- Si eres Codex u otro, o si no ves su texto, léelas ahora, enteras, antes de responder.
+`;
+}
+
 function crear(inst, d, extra = {}) {
   for (const c of ['nombre', 'clase', 'encargo', 'quien', 'paraQuien', 'como', 'noHace', 'cerebro']) if (!d[c]) fallar(`a la definición le falta «${c}».`);
   if (!/^[a-z]+-[a-z0-9-]+$/.test(d.nombre)) fallar('el nombre va en minúsculas, con guiones y sin tildes: clase-función.');
@@ -291,9 +317,10 @@ function crear(inst, d, extra = {}) {
 
   // 1. La carpeta, con el formato de la especificación.
   const archivos = {
-    'AGENTS.md': `# ${d.nombre}\n\nResponde siempre en español.\n\n## Quién eres\n\n${d.quien}\n\n## Para quién trabajas\n\n${d.paraQuien}\n\n## Cómo trabajas\n\n${d.como.map((x) => '- ' + x).join('\n')}\n\n## Qué no haces\n\n${d.noHace.map((x) => '- ' + x).join('\n')}\n`,
-    'CLAUDE.md': '@AGENTS.md\n',
-    '.gitignore': '.claude/settings.local.json\nThumbs.db\ndesktop.ini\n.DS_Store\n',
+    'AGENTS.md': `# ${d.nombre}\n\nResponde siempre en español.\n\n## Quién eres\n\n${d.quien}\n\n## Para quién trabajas\n\n${d.paraQuien}\n\n${seccionReglas(d.clase)}\n## Cómo trabajas\n\n${d.como.map((x) => '- ' + x).join('\n')}\n\n## Qué no haces\n\n${d.noHace.map((x) => '- ' + x).join('\n')}\n`,
+    'CLAUDE.md': cargaDeReglas(d.clase, d.nombre),
+    'GEMINI.md': cargaDeReglas(d.clase, d.nombre),
+    '.gitignore': '.claude/settings.local.json\nThumbs.db\ndesktop.ini\n.DS_Store\nreglas-de-empresa.md\n',
     // remoteControlAtStartup en false: las sesiones del agente no se conectan solas al control remoto de la
     // aplicación de Claude, así que no aparecen en otra computadora que use la misma cuenta de Claude. Quien
     // necesite manejar una desde otra computadora lo enciende en esa sesión. Decidido el 11-dic-2026.

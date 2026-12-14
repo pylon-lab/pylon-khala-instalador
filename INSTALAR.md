@@ -212,8 +212,8 @@ uno en uno:
 
 1. En la aplicación de Claude de esta computadora, en los ajustes de Code, apagar «Connect new sessions to
    Remote Control». Así ninguna sesión del servidor se ve desde otra computadora.
-2. Abrir una sesión en `C:\<sistema>\agentes\sistema-gobernanza` y otra en `C:\<sistema>\agentes\area-empresa`,
-   para que aparezcan en la aplicación.
+2. Que gobernanza y el cerebro de empresa queden a la vista en la aplicación, cada uno con su sesión, como dice
+   el paso 6.4: en `C:\<sistema>\agentes\sistema-gobernanza` y en `C:\<sistema>\agentes\area-empresa`.
 3. Mirar el panel, que dice qué falta: <http://localhost:4747>.
 4. Desde ahí se sigue con gobernanza, en su sesión: los equipos y las personas, los demás agentes y las
    conexiones a las herramientas. Tu trabajo de instalar termina aquí.
@@ -304,8 +304,25 @@ Dile a la persona, en una línea, dónde quedan sus archivos: cada agente tiene 
 Get-ChildItem C:\<sistema>\agentes -Directory | Select-Object -ExpandProperty Name
 ```
 
-Dile a la persona que, en su aplicación, abra una sesión nueva en la carpeta de cada agente que vaya a usar,
-por ejemplo `C:\<sistema>\agentes\<agente>`. Así le quedan a la vista.
+Cada agente tiene que quedar **a la vista en la aplicación**, en la columna de la izquierda, con su propia
+sesión: así la persona lo encuentra y lo abre con un clic. Una carpeta aparece ahí solo cuando alguien abrió
+una sesión en ella; bajarla no alcanza.
+
+1. Enséñale la lista y pregúntale cuáles va a usar. Si son muchos, empieza por los de todos los días: los demás
+   se abren después, desde esta misma conversación.
+2. **Si tus herramientas pueden abrir una sesión nueva en otra carpeta** (en la aplicación de escritorio de
+   Claude suele haber una para empezar sesiones), ábrele una a cada agente que elija, con su sí:
+   - en la carpeta `C:\<sistema>\agentes\<agente>`;
+   - con un título que diga qué agente es, por ejemplo «Área de finanzas»;
+   - con un primer mensaje corto, para que el agente se presente y la persona vea que contesta: «Preséntate
+     en dos líneas: quién eres y en qué me ayudas.».
+   Si la aplicación le pide a la persona que confíe en la carpeta, ella lo acepta. La aplicación de Claude
+   deja abrir unas diez por cada mensaje de la persona: abre esas y pídele que te escriba «sigue» para abrir
+   las demás.
+3. **Si no puedes abrirlas tú**, guíala para que lo haga ella, una por una: sesión nueva, elegir la carpeta
+   `C:\<sistema>\agentes\<agente>` y escribirle cualquier cosa al agente.
+
+Al final, pídele que mire la columna de la izquierda y confirme que ve cada agente.
 
 ## Paso 7 · Esta conversación queda como «Instalación»
 

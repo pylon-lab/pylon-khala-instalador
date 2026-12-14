@@ -444,22 +444,20 @@ function traerEmpresa(raiz) {
 }
 
 // La línea «Git» del contexto: lo de este agente y, al lado, lo del cerebro de empresa.
-function conEmpresa(raiz, propio) {
-  const empresa = traerEmpresa(raiz);
+function conEmpresa(propio, empresa) {
   return empresa ? `${propio} · cerebro de empresa: ${empresa}` : propio;
 }
 
-// Las directrices obligatorias de la empresa, que se cargan al abrir cualquier agente. La misión no: no suma
-// en el trabajo de cada día. Devuelve null si el cerebro de empresa no está en esta computadora.
+// Las directrices obligatorias de la empresa que valen para la clase de este agente. La misión no: no suma en
+// el trabajo de cada día. Devuelve null si el cerebro de empresa no está en esta computadora. Desde el
+// 13-dic-2026 su texto llega en `brain/reglas/<clase>.md` del cerebro de empresa, que el CLAUDE.md carga; aquí
+// van solo los títulos, de respaldo, para no gastar el espacio del arranque.
 function obligatoriasDeEmpresa(raiz) {
   const dir = hermano(raiz, EMPRESA);
   if (!dir) return null;
-  return paginas(dir)
-    .filter((p) => p.datos && p.datos.tipo === 'directriz' && p.datos.obligatoria === 'true' && !['superada', 'retirada'].includes(p.datos.estado))
-    .map((p) => {
-      const titulo = (p.cuerpo.match(/^#\s+(.+)$/m) || [])[1] || path.basename(p.arch, '.md');
-      return { titulo: titulo.trim(), ruta: `../${EMPRESA}/brain/${p.rel}.md`, resumen: resumenDe(p) };
-    });
+  const clase = cerebro(raiz).clase.toLowerCase();
+  return obligatoriasDe(dir).filter((p) => vale(p, clase))
+    .map((p) => ({ titulo: tituloDe(p), ruta: `../${EMPRESA}/brain/${p.rel}.md`, resumen: resumenDe(p) }));
 }
 
 // ---------- quién pidió un mensaje, y qué puede esa persona en este agente ----------
@@ -696,9 +694,156 @@ function generarIndice(raiz) {
       if (l.length) texto += `\n## ${TITULOS[tipo]}\n${l.map(linea).join('\n')}\n`;
     }
   }
+  generarReglas(raiz);
   if (ocultas) texto += `\nHay ${ocultas} ${ocultas === 1 ? 'página superada o retirada que no aparece' : 'páginas superadas o retiradas que no aparecen'} aquí. Siguen en \`paginas/\`.\n`;
   fs.writeFileSync(path.join(raiz, 'brain', 'index.md'), texto);
   return visibles.length;
+}
+
+// ---------- las reglas obligatorias, con su texto ----------
+// Pedido del 13-dic-2026: que las reglas obligatorias le lleguen al agente con su texto, cargadas
+// como el AGENTS.md, y no solo con su título; que cada regla de empresa diga para qué clase de agente es; y que
+// no se copien en cada agente. Cada directriz obligatoria lleva al comienzo una sección «Lo que se cumple»,
+// corta; el programa junta esas secciones en archivos que el CLAUDE.md y el GEMINI.md de cada agente cargan con
+// `@`, y que el AGENTS.md manda a leer a quien no carga solo (Codex):
+//   - en el cerebro de empresa, `brain/reglas/<clase>.md`: las de toda la empresa más las de esa clase;
+//   - en cada agente, `brain/reglas.md`: las suyas.
+// Se arman junto con el índice y se guardan en git, como él: así llegan a todas las computadoras.
+// Claude Code no carga con `@` un archivo de fuera de la carpeta del agente sin que alguien lo apruebe en esa
+// carpeta y esa computadora, y sin pantalla (las rutinas del motor) no lo carga nunca: se comprobó el
+// 13-dic-2026. Por eso cada agente lleva una copia de las de su clase, `reglas-de-empresa.md`, que no va a git y
+// que este programa pone al día al abrir cada sesión y el motor antes de cada rutina.
+
+const SECCION_REGLA = 'Lo que se cumple';
+const CARPETA_REGLAS = 'reglas';
+const CLASES_DE_KHALA = ['mentor', 'area', 'asistente', 'sistema'];
+const COPIA_REGLAS = 'reglas-de-empresa.md';
+const AVISO_GENERADO = 'Lo arma el paquete `brain` junto con el índice. No se edita aquí: se cambia la página de origen.';
+
+// Para qué clases es una directriz: `para: todos` (lo que vale si no dice nada) o una lista de clases.
+function paraDe(p) {
+  const l = lista(p.datos && p.datos.para).map((x) => x.toLowerCase());
+  return l.length ? l : ['todos'];
+}
+
+function vale(p, clase) {
+  const l = paraDe(p);
+  return l.includes('todos') || l.includes(clase);
+}
+
+function obligatoriasDe(raiz) {
+  return paginas(raiz).filter((p) => p.datos && p.datos.tipo === 'directriz' && p.datos.obligatoria === 'true' && !['superada', 'retirada'].includes(p.datos.estado));
+}
+
+function tituloDe(p) {
+  return ((p.cuerpo.match(/^#\s+(.+)$/m) || [])[1] || path.basename(p.arch, '.md')).trim();
+}
+
+// El texto de «## Lo que se cumple», hasta el siguiente título del mismo nivel. null si la página no lo tiene.
+function loQueSeCumple(p) {
+  const t = p.cuerpo.replace(/\r\n/g, '\n');
+  const m = t.match(new RegExp(`^## ${SECCION_REGLA}[ \\t]*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm'));
+  return m && m[1].trim() ? m[1].trim() : null;
+}
+
+// Una regla como va en el archivo: su título, lo que se cumple (o su resumen, si todavía no lo tiene) y de
+// dónde sale, con la ruta vista desde la carpeta de un agente.
+function reglaEnTexto(p, origen) {
+  const cuerpo = loQueSeCumple(p) || `${resumenDe(p)}\n\n(Esta regla todavía no tiene su sección «${SECCION_REGLA}»: lee la página entera.)`;
+  return `### ${tituloDe(p)}\n\n${cuerpo.replace(/^(#{2,5}) /gm, (_, h) => '#'.repeat(h.length + 2) + ' ').replace(/\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/g, '`$1`')}\n\nOrigen: \`${origen}${p.rel}.md\``;
+}
+
+function archivoDeReglas(titulo, intro, grupos) {
+  const L = [`# ${titulo}`, '', AVISO_GENERADO, '', intro, ''];
+  for (const [nombre, reglas] of grupos) {
+    if (!reglas.length) continue;
+    L.push(`## ${nombre}`, '');
+    for (const r of reglas) L.push(r, '');
+  }
+  if (grupos.length && grupos.every(([, r]) => !r.length)) L.push('Todavía no hay ninguna.', '');
+  return L.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
+
+// Las clases para las que se arma un archivo en el cerebro de empresa: las de Khala, las de los agentes que
+// están en esta computadora, las que nombra alguna regla y las que ya tienen archivo. Esta última hace falta
+// porque en la computadora de una persona no están todos los agentes: un archivo no se borra porque aquí no
+// esté su clase.
+function clasesConReglas(raiz, obligatorias) {
+  const deAgentes = hermanos(raiz).map((n) => cerebro(hermano(raiz, n)).clase).filter(Boolean);
+  const deReglas = obligatorias.flatMap(paraDe).filter((c) => c !== 'todos');
+  const dir = path.join(raiz, 'brain', CARPETA_REGLAS);
+  const yaEstan = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.md')).map((n) => n.slice(0, -3)) : [];
+  return [...new Set([...CLASES_DE_KHALA, cerebro(raiz).clase, ...deAgentes, ...deReglas, ...yaEstan].filter(Boolean).map((c) => c.toLowerCase()))].sort();
+}
+
+// Lo que tendrían que decir los archivos de reglas de este cerebro: { rutaRelativa: texto }.
+function reglasEsperadas(raiz) {
+  const c = cerebro(raiz);
+  const propias = obligatoriasDe(raiz);
+  const salida = {};
+  if (c.nombre === EMPRESA) {
+    const desde = `../${EMPRESA}/brain/`;
+    for (const clase of clasesConReglas(raiz, propias)) {
+      const todos = propias.filter((p) => paraDe(p).includes('todos')).map((p) => reglaEnTexto(p, desde));
+      const deLaClase = propias.filter((p) => !paraDe(p).includes('todos') && paraDe(p).includes(clase)).map((p) => reglaEnTexto(p, desde));
+      salida[`${CARPETA_REGLAS}/${clase}.md`] = archivoDeReglas(`Reglas de la empresa para los agentes de clase ${clase}`,
+        'Se cumplen siempre, en todo agente de esta clase, y mandan sobre las reglas del propio agente. El porqué y el detalle de cada una están en su página.',
+        [['Para todos los agentes', todos], [`Para la clase ${clase}`, deLaClase]]);
+    }
+    salida['reglas.md'] = archivoDeReglas(`Reglas obligatorias de ${c.nombre}`,
+      `Las reglas de este cerebro son las de toda la empresa: están en \`brain/${CARPETA_REGLAS}/\`, un archivo por clase de agente.`, []);
+    return salida;
+  }
+  salida['reglas.md'] = archivoDeReglas(`Reglas obligatorias de ${c.nombre}`,
+    'Se cumplen siempre. Las de la empresa mandan sobre estas. El porqué y el detalle de cada una están en su página.',
+    [['De este agente', propias.map((p) => reglaEnTexto(p, 'brain/'))]]);
+  return salida;
+}
+
+// Pone al día la copia de las reglas de empresa de la clase de este agente. Devuelve qué pasó, en corto.
+function copiarReglasDeEmpresa(raiz) {
+  const c = cerebro(raiz);
+  if (c.nombre === EMPRESA) return 'es el cerebro de empresa';
+  const dir = hermano(raiz, EMPRESA);
+  if (!dir) return `no está \`${EMPRESA}\` en esta computadora`;
+  const rel = `../${EMPRESA}/brain/${CARPETA_REGLAS}/${c.clase.toLowerCase()}.md`;
+  const origen = path.join(raiz, rel);
+  if (!fs.existsSync(origen)) return `falta \`${rel}\``;
+  const texto = `<!-- Copia de ${rel}. La pone al día el paquete brain al abrir cada sesión. No se edita ni va a git. -->\n\n` + fs.readFileSync(origen, 'utf8').replace(/\r\n/g, '\n');
+  const copia = path.join(raiz, COPIA_REGLAS);
+  const igual = fs.existsSync(copia) && fs.readFileSync(copia, 'utf8') === texto;
+  if (!igual) fs.writeFileSync(copia, texto);
+  const ignora = path.join(raiz, '.gitignore');
+  const lineas = fs.existsSync(ignora) ? fs.readFileSync(ignora, 'utf8').split(/\r?\n/) : [];
+  if (!lineas.includes(COPIA_REGLAS)) fs.writeFileSync(ignora, [...lineas.filter((l, i) => l || i < lineas.length - 1), COPIA_REGLAS, ''].join('\n'));
+  return igual ? 'al día' : 'puesta al día';
+}
+
+// Trae lo último del cerebro de empresa y rehace la copia de las reglas. Desde el 13-dic-2026 pasa en todos los
+// momentos de una sesión: al abrirla o retomarla, antes y después de compactar, al salir, al guardar, al cerrar
+// y antes de cada rutina. Así una regla nueva llega a una sesión larga sin cerrarla.
+function refrescarEmpresa(raiz) {
+  const traida = traerEmpresa(raiz);
+  const copia = copiarReglasDeEmpresa(raiz);
+  return { traida, copia, cambio: copia === 'puesta al día' };
+}
+
+// Lo que se le dice a Claude cuando una orden refresca las reglas a mitad de la sesión. Si cambiaron, se las
+// manda a leer: el CLAUDE.md solo se vuelve a cargar al abrir y al compactar.
+function avisoReglas(r) {
+  const linea = `Reglas de empresa: ${r.copia}${r.traida ? ` (cerebro de empresa: ${r.traida})` : ''}.`;
+  return r.cambio ? `${linea}\nLas reglas de empresa cambiaron: lee \`${COPIA_REGLAS}\` ahora, entero. Mandan desde ya.` : linea;
+}
+
+function generarReglas(raiz) {
+  const brain = path.join(raiz, 'brain');
+  const esperadas = reglasEsperadas(raiz);
+  for (const [rel, texto] of Object.entries(esperadas)) {
+    const f = path.join(brain, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    if (!fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== texto) fs.writeFileSync(f, texto);
+  }
+  return Object.keys(esperadas).length;
 }
 
 function esFecha(s) {
@@ -733,6 +878,8 @@ function salud(raiz) {
     if (!esFecha(d.vigente_desde)) errores.push(`${n}: vigente_desde no es una fecha`);
     if (d.revisar_el && !esFecha(d.revisar_el)) errores.push(`${n}: revisar_el no es una fecha`);
     if (d.obligatoria !== undefined && d.tipo !== 'directriz') avisos.push(`${n}: obligatoria solo vale en directrices`);
+    if (d.para !== undefined && !(d.tipo === 'directriz' && d.obligatoria === 'true')) avisos.push(`${n}: para solo vale en directrices obligatorias`);
+    if (d.tipo === 'directriz' && d.obligatoria === 'true' && !['superada', 'retirada'].includes(d.estado) && !loQueSeCumple(p)) avisos.push(`${n}: es obligatoria y no tiene la sección «${SECCION_REGLA}»; a los agentes les llega solo su resumen`);
     if (!d.resumen) avisos.push(`${n}: no tiene resumen; el índice usa su primera línea`);
     if (!lista(d.fuentes).length) avisos.push(`${n}: no cita fuentes`);
     for (const f of lista(d.fuentes)) if (!existe(f)) errores.push(`${n}: la fuente ${f} no existe`);
@@ -745,6 +892,11 @@ function salud(raiz) {
     if (d.estado === 'superada' && !sustituidas.has(p.rel)) avisos.push(`${n}: está superada pero ninguna página dice que la sustituye`);
     const secreto = buscarSecreto(p.cuerpo);
     if (secreto) errores.push(`${n}: parece contener ${secreto}`);
+  }
+  for (const [rel, texto] of Object.entries(reglasEsperadas(raiz))) {
+    const f = path.join(brain, rel);
+    if (!fs.existsSync(f)) avisos.push(`${rel}: falta; se arma con la orden indice`);
+    else if (fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n') !== texto) avisos.push(`${rel}: no está al día con las directrices; se arma con la orden indice`);
   }
   for (const dia of diarios(raiz)) {
     if (!['abierta', 'cerrada', 'compilada'].includes(dia.estado)) errores.push(`${relativa(brain, dia.arch)}: estado no válido (${dia.estado})`);
@@ -819,9 +971,12 @@ function contexto(raiz, s, origen, sincronizacion) {
     if (obligatorias === null) L.push(`No encontré \`${EMPRESA}\` junto a este agente: no pude cargar las directrices de la empresa. Avísale a la persona.`);
     else if (!obligatorias.length) L.push(`La empresa todavía no tiene directrices obligatorias en \`${EMPRESA}\`.`);
     else {
-      L.push(`Vienen de \`${EMPRESA}\`, el cerebro de toda la empresa. Se cumplen siempre, en todo agente, y mandan sobre lo que diga este cerebro. Antes de un trabajo que toque su tema, lee la página entera.`);
+      const clase = c.clase.toLowerCase();
+      const reglas = `../${EMPRESA}/brain/${CARPETA_REGLAS}/${clase}.md`;
+      const hay = fs.existsSync(path.join(raiz, reglas)) && fs.existsSync(path.join(raiz, COPIA_REGLAS));
+      L.push(`Vienen de \`${EMPRESA}\`, el cerebro de toda la empresa: las de todos los agentes y las de la clase ${clase}. Se cumplen siempre y mandan sobre lo que diga este cerebro. ${hay ? `Lo que se cumple de cada una está en \`${COPIA_REGLAS}\`, copia de \`${reglas}\` que se carga junto al AGENTS.md: **si no ves su texto más arriba, léelo entero antes de responder.**` : `**Falta \`${reglas}\`:** lee cada página antes de un trabajo que toque su tema, y avísale a la persona.`}`);
       L.push('');
-      for (const o of obligatorias) L.push(`- **${o.titulo}** (\`${o.ruta}\`): ${o.resumen}`);
+      for (const o of obligatorias) L.push(`- ${o.titulo} (\`${o.ruta}\`)`);
     }
     L.push('');
   }
@@ -925,13 +1080,16 @@ const ordenes = {
     const momento = resto[0];
     if (momento === 'inicio') {
       const origen = dato.source || 'startup';
-      const sincronizacion = origen === 'compact' ? 'sin cambios desde que se abrió' : conEmpresa(raiz, ponerAlDia(raiz));
+      const propio = origen === 'compact' ? 'sin cambios desde que se abrió' : ponerAlDia(raiz);
+      const r = refrescarEmpresa(raiz);
       const s = sesionPara(raiz, dato.session_id);
-      decir(contexto(raiz, s, origen, sincronizacion));
+      decir(contexto(raiz, s, origen, conEmpresa(propio, r.traida)));
     } else if (momento === 'antes-de-compactar') {
       guardar(raiz, `brain(${cerebro(raiz).nombre}): anotado antes de compactar`, false);
+      refrescarEmpresa(raiz);
     } else if (momento === 'fin') {
-      // Claude Code espera muy poco al salir (1,5 segundos): guardar y subir van en un proceso aparte.
+      // Claude Code espera muy poco al salir (1,5 segundos): guardar y subir van en un proceso aparte. La orden
+      // guardar también refresca las reglas de empresa.
       const hijo = spawn(process.execPath, [ESTE, 'guardar', '--mensaje', 'anotado al salir'], { cwd: raiz, detached: true, stdio: 'ignore', windowsHide: true });
       hijo.unref();
     }
@@ -940,7 +1098,10 @@ const ordenes = {
   contexto(resto, op) {
     const raiz = raizObligatoria();
     const s = sesionActual(raiz, op.sesion);
-    decir(contexto(raiz, s, 'manual', conEmpresa(raiz, ponerAlDia(raiz))));
+    const propio = ponerAlDia(raiz);
+    const r = refrescarEmpresa(raiz);
+    decir(contexto(raiz, s, 'manual', conEmpresa(propio, r.traida)));
+    if (r.cambio) decir(avisoReglas(r));
   },
 
   sesion() {
@@ -1003,19 +1164,20 @@ const ordenes = {
       process.exitCode = 1;
       return;
     }
-    decir(`Sesión cerrada: ${relativa(raiz, arch)}\nÍndice: ${n} páginas.\n${informe.texto}\nGit: ${nota}.`);
+    decir(`Sesión cerrada: ${relativa(raiz, arch)}\nÍndice: ${n} páginas.\n${informe.texto}\nGit: ${nota}.\n${avisoReglas(refrescarEmpresa(raiz))}`);
   },
 
   guardar(resto, op) {
     const raiz = raizObligatoria();
     const mensaje = typeof op.mensaje === 'string' ? op.mensaje : 'cambios en el cerebro';
     const nota = guardar(raiz, `brain(${cerebro(raiz).nombre}): ${mensaje}`, !op['sin-subir']);
+    const reglas = avisoReglas(refrescarEmpresa(raiz));
     if (nota.startsWith(SIN_PERMISO)) {
-      decir(avisoSoloLectura(raiz, 'No se guardó'));
+      decir(avisoSoloLectura(raiz, 'No se guardó') + '\n' + reglas);
       process.exitCode = 1;
       return;
     }
-    decir('Git: ' + nota + '.');
+    decir('Git: ' + nota + '.\n' + reglas);
   },
 
   subir() {
@@ -1026,6 +1188,12 @@ const ordenes = {
   indice() {
     const raiz = raizObligatoria();
     decir(`Índice generado: ${generarIndice(raiz)} páginas.`);
+  },
+
+  // La usa el motor antes de cada rutina, y sirve a mano: trae lo último del cerebro de empresa y rehace la copia.
+  reglas() {
+    const raiz = raizObligatoria();
+    decir(avisoReglas(refrescarEmpresa(raiz)));
   },
 
   salud() {
@@ -1207,8 +1375,9 @@ const ordenes = {
       '  sesion                   la sesión actual y su archivo de diario',
       '  anotar   --tipo --tema --dijo --fuente [--sesion] [--texto | --archivo-texto]   (o el texto por la entrada)',
       '  cerrar   [--sesion] [--compilada] [--texto | --archivo-texto]   el resumen; cierra, valida, guarda y sube',
-      '  guardar  [--mensaje] [--sin-subir]   commit de brain/ y subida',
-      '  indice                   regenera brain/index.md',
+      '  guardar  [--mensaje] [--sin-subir]   commit de brain/ y subida; también refresca las reglas de empresa',
+      '  indice                   regenera brain/index.md y los archivos de reglas',
+      '  reglas                   trae lo último del cerebro de empresa y pone al día reglas-de-empresa.md, la copia de las reglas de su clase',
       '  salud                    revisa encabezados, enlaces, fuentes, tamaños y secretos',
       '  pendientes               los diarios que faltan compilar',
       '  compilada <sesión…>      marca diarios como compilados',

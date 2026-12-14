@@ -2,9 +2,15 @@
 // guarda y se abre una llave. Solo Windows por ahora: las llaves se cifran con la protección de datos de
 // Windows, que ata el archivo al usuario y a la computadora.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+
+// Lo que enciende la tarea programada de Windows puede arrancar sin APPDATA, y sin ella GitHub CLI no encuentra la
+// cuenta conectada: dice que nadie inició sesión (visto en el servidor de una empresa el 13-dic-2026). Se repone
+// aquí, antes de que ningún programa del núcleo llame a GitHub, y lo heredan los programas que corren.
+if (process.platform === 'win32' && !process.env.APPDATA) process.env.APPDATA = path.join(os.homedir(), 'AppData', 'Roaming');
 
 // La carpeta desde la que se trabaja: la del agente abierto.
 export const carpetaDeTrabajo = () => process.env.CLAUDE_PROJECT_DIR || process.cwd();
