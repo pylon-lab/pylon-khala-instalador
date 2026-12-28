@@ -106,7 +106,8 @@ function esAhora(agente, archivo) {
 //   "avisos": { "slack": { "conversacion": "C0123… o #canal", "firma": "sistema" }, "cuando": ["fallas", "topes", "aprobaciones", "corridas"] }
 // La primera clave es el canal, que es el nombre de una conexión: «slack» es la conexión slack. El motor no conoce
 // ningún canal por su nombre: el programa avisos.mjs de la conexión le da forma al aviso y lo envía.
-// «fallas»: una corrida falló, el motor detuvo una rutina, un revisor da error o una bandeja quedó atascada.
+// «fallas»: una corrida falló, el motor detuvo una rutina, un revisor da error, una bandeja quedó atascada o el
+// trabajo de un agente no llega a GitHub.
 // «topes»: un agente llegó a su tope del día. «aprobaciones»: una rutina espera aprobación o está mal escrita.
 // «corridas»: una rutina terminó bien. El aviso dice qué pasó y por qué despertó, nunca lo que el agente respondió:
 // eso queda en el informe de la corrida, que no sale del servidor.
@@ -335,6 +336,8 @@ async function atender(t, metodo) {
   anotar(t.clave, t.principal ? 'despierta a su agente' : 'despierta a ' + t.agente, t.motivo);
   const r = await despertar(t, metodo);
   soltar(t.agente);
+  const subidas = ((estado.motor = estado.motor || {}).subidas = estado.motor.subidas || {});
+  subidas[t.agente] = { ...subidas[t.agente], corrio: reloj().getTime() };
   const informe = en('corridas', dia(inicio), `${hora(inicio).replace(':', '')}-${t.agente}-${t.clave.split('/')[1]}.md`);
   fs.mkdirSync(path.dirname(informe), { recursive: true });
   fs.writeFileSync(informe, `# ${t.agente} · rutina ${t.clave}\n\n- Empezó: ${dia(inicio)} ${hora(inicio)}\n- Terminó: ${hora(reloj())}\n- Resultado: ${r.ok ? 'bien' : 'falló'}\n- Costo estimado: ${r.costo === undefined || r.costo === null ? 'sin dato' : '$' + Number(r.costo).toFixed(2)}\n- Modelo: ${r.modelo || 'sin dato'}\n- Conversación: ${r.sesion || 'sin dato'}\n- Dónde: ${r.aLaVista ? 'en la sesión abierta del agente, a la vista en la aplicación' : 'en una corrida aparte, sin ventana'}\n\n## Lo que se le negó\n\n${(r.negado || []).length ? r.negado.map((n) => '- ' + n).join('\n') : 'Nada.'}${(r.faltan || []).length ? '\n\nPermisos que no se pudieron dar, porque el paquete no está instalado en este agente:\n' + r.faltan.map((n) => '- ' + n).join('\n') : ''}\n\n## Por qué despertó\n\n${t.motivo}\n\n## Lo que se le pidió\n\n${t.instruccion}\n\n## Lo que respondió\n\n${r.texto || '(nada)'}\n`);
@@ -542,6 +545,54 @@ function publicarPermisos(ahora) {
   m.permisos_fallo = vista;
 }
 
+// ---- lo que un agente guardó y no llegó a GitHub ----
+// Una corrida puede terminar bien y su trabajo quedarse solo en el servidor: GitHub pide iniciar sesión y no hay
+// nadie delante, o rechaza la subida. El agente lo dice en su informe, que nadie lee (pasó del 14 al 15-dic-2026).
+// Por eso el motor lo mira él mismo: después de cada corrida cuenta los commits sin subir de ese agente. Espera
+// diez minutos desde el commit, porque el cerebro termina de guardar y subir después de cerrada la sesión. Anota
+// cada agente una vez y avisa como «fallas», a lo más una vez al día y con la lista entera: si GitHub deja de
+// aceptar, falla en todos a la vez. Cuando sube, lo anota y se olvida. El motor no sube nada por su cuenta.
+const ESPERA_SUBIDA = 10 * 60000;
+const git = (dir, args, segundos) => spawnSync('git', args, { cwd: dir, encoding: 'utf8', windowsHide: true, timeout: segundos * 1000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', LC_ALL: 'C' } });
+// Las fechas de los commits que faltan subir. null si no se puede saber: no es un repositorio o no tiene a dónde subir.
+function sinSubir(dir) {
+  if (!fs.existsSync(path.join(dir, '.git'))) return null;
+  const r = git(dir, ['log', '--format=%ct', '@{u}..HEAD'], 15);
+  return r.status === 0 ? r.stdout.split(/\s+/).filter(Boolean).map((s) => Number(s) * 1000) : null;
+}
+// Por qué no sube, preguntándole a GitHub con un ensayo que no cambia nada.
+function porQueNoSube(dir) {
+  const r = git(dir, ['push', '--dry-run'], 30), dice = `${r.stderr || ''}\n${r.stdout || ''}`;
+  if (r.status === 0) return 'GitHub ya la acepta: falta volver a subir';
+  if (r.error && r.error.code === 'ETIMEDOUT') return 'GitHub no respondió a tiempo';
+  if (/could not read (Username|Password)|Authentication failed|terminal prompts disabled|cancell?ed dialog|interactivity has been disabled/i.test(dice)) return 'GitHub pide iniciar sesión en el servidor';
+  if (/\[rejected\]|non-fast-forward|fetch first/i.test(dice)) return 'en GitHub hay cambios que el servidor no tiene';
+  if (/Could not resolve host|Failed to connect|unable to access/i.test(dice)) return 'el servidor no llega a GitHub';
+  return corto(dice.replace(/\/\/[^\s/@]*@/g, '//'), 200) || 'no se sabe por qué';
+}
+const guardados = (n) => (n === 1 ? '1 cambio guardado' : `${n} cambios guardados`);
+function revisarSubidas(ahora, hoy) {
+  const m = estado.motor, pendientes = m.subidas || {};
+  for (const [a, p] of Object.entries(pendientes)) {
+    if (ocupado(a)) continue;
+    const fechas = sinSubir(path.join(AGENTES, a));
+    if (!fechas || !fechas.length) {
+      if (p.motivo) anotar('motor/subidas', `${a} ya no tiene nada sin subir a GitHub`);
+      if (p.motivo || !fechas || ahora - p.corrio >= ESPERA_SUBIDA) delete pendientes[a];
+      continue;
+    }
+    p.cuantos = fechas.length;
+    if (p.motivo || ahora - Math.min(...fechas) < ESPERA_SUBIDA) continue;
+    p.motivo = porQueNoSube(path.join(AGENTES, a));
+    anotar('motor/subidas', `${a} tiene trabajo sin subir a GitHub`, `${guardados(p.cuantos)}: ${p.motivo}`);
+  }
+  const lista = Object.entries(pendientes).filter(([, p]) => p.motivo);
+  if (!lista.length || m.subidas_aviso === hoy) return;
+  m.subidas_aviso = hoy;
+  avisar('fallas', lista.length === 1 ? `El trabajo de ${lista[0][0]} no está llegando a GitHub.` : `El trabajo de ${lista.length} agentes no está llegando a GitHub.`,
+    `${lista.slice(0, 5).map(([a, p]) => `${a}: ${guardados(p.cuantos)}. ${p.motivo.charAt(0).toUpperCase() + p.motivo.slice(1)}.`).join('\n')}${lista.length > 5 ? `\nY ${lista.length - 5} más: motor.mjs tabla los dice todos.` : ''}\n\nNo se perdió nada: está guardado en el servidor, pero las demás computadoras no lo ven. Si GitHub pide iniciar sesión, hay que entrar en el servidor y conectar la cuenta.`);
+}
+
 // ---- los pedidos de llaves, atendidos solos ----
 // La computadora de una persona deja su pedido de llaves en el repositorio de instalación de la empresa. En cada
 // pasada el motor corre «instalar.mjs atender», que arma el paquete de quien lo pidió y lo sube cifrado. Lo que
@@ -675,6 +726,7 @@ async function pasada() {
   if (!fs.existsSync(en('pausa'))) atenderPedidos(); // las llaves de una computadora nueva no esperan a que haya rutinas
   if (quieto) return guardar();
   publicarPermisos(ahora);
+  revisarSubidas(ahora, hoy);
   revisarVersion(ahora);
   if (debeIrse()) return guardar(); // el servidor acaba de cambiar de versión: esta pasada ya no empieza nada
   if (repartiendo) return guardar(); // el cartero está repartiendo: esta pasada no revisa ni despierta a nadie
@@ -758,6 +810,8 @@ async function tabla() {
   const conTurno = [...calcularTurnos(rutinas)].map(([a, r]) => `${a} («${r}»)`), dados = Object.entries(avisosDeHoy()).map(([a, h]) => `${a} a las ${h}`);
   console.log(`Turnos de bandeja: ${conTurno.length ? `${conTurno.join(', ')}. Lo que les llega «en su turno» espera esa rutina; lo «ahora», no; lo que lleva más de ${metodo.bandejas.sin_turno} se recibe igual` : 'ningún agente tiene turno: las bandejas se reciben como llegan'}.`);
   console.log(`Avisos entre rutinas hoy: ${dados.join(', ') || 'ninguno todavía'}.\n`);
+  const faltan = Object.entries(m.subidas || {}).filter(([, p]) => p.motivo);
+  if (faltan.length) console.log(`Sin subir a GitHub: ${faltan.map(([a, p]) => `${a} (${guardados(p.cuantos)}: ${p.motivo})`).join(', ')}.\n`);
   const er = estado.reparto || {};
   console.log(`Reparto de mensajes entre agentes: ${metodo.reparto.encendido ? `cada ${metodo.reparto.cada}. Última vez: ${cuandoFue(er.ultima, ahora)}${er.ultimo ? ', ' + er.ultimo : ''}${er.dia === dia(ahora) && er.hoy ? `. Hoy repartió ${er.hoy}` : ''}` : 'apagado'}.${er.falla ? ' Falla: ' + corto(er.falla, 200) : ''}\n`);
   const abiertas = metodo.donde === 'sesion' ? fs.readdirSync(AGENTES).filter((a) => sesionesDe(inst.raiz, a).length) : [];
