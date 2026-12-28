@@ -43,7 +43,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { instalacion, nombreLimpio, personaDeGit, abrirLlave, guardarLlave, conexionDe, equiposConLlave, leemeDe } from './comun.mjs';
+import { instalacion, nombreLimpio, personaDeGit, abrirLlave, guardarLlave, conexionDe, equiposConLlave, leemeDe, conCuenta, anotarCuenta } from './comun.mjs';
 import { leerPermisos, derechosDe } from './panel-datos.mjs';
 import { driveDelAgente, conectados } from './archivos.mjs';
 
@@ -166,7 +166,7 @@ function computadora() {
   if (!yo.ok) { falta('esta computadora no tiene una cuenta de GitHub conectada. La persona corre: gh auth login --hostname github.com --git-protocol https --web   y después: gh auth setup-git'); faltas++; return; }
   bien(`cuenta de GitHub activa: ${yo.salida}`);
   // El repositorio de instalación de la empresa se llama «instalacion»; el de antes, «<sistema>-instalacion».
-  const lee = (repo) => correr(git, ['ls-remote', '--exit-code', enGitHub(organizacion, repo), 'HEAD'], { env: SIN_PREGUNTAR, timeout: 30000 }).ok;
+  const lee = (repo) => correr(git, [...conCuenta(yo.salida), 'ls-remote', '--exit-code', enGitHub(organizacion, repo), 'HEAD'], { env: SIN_PREGUNTAR, timeout: 30000 }).ok;
   const repoInstalacion = ['instalacion', `${sistema}-instalacion`].find(lee);
   if (!repoInstalacion) { falta(`la cuenta ${yo.salida} no puede leer ${organizacion}/instalacion ni ${organizacion}/${sistema}-instalacion. O no aceptó la invitación a la organización, o quien administra el sistema todavía no le dio acceso, o falta: gh auth setup-git`); faltas++; return; }
   bien(`lee ${organizacion}/${repoInstalacion}`);
@@ -190,12 +190,12 @@ function computadora() {
   };
   let nueva = fs.existsSync(path.join(copia, '.git'));
   if (nueva) {
-    if (haria('traer la configuración de la empresa')) { const r = correr(git, ['pull', '--quiet', '--ff-only'], { cwd: copia, env: SIN_PREGUNTAR }); r.ok ? bien('configuración de la empresa al día') : aviso('no se pudo traer la configuración de la empresa; se sigue con la que hay: ' + ultima(r.error)); }
+    if (haria('traer la configuración de la empresa')) { anotarCuenta(copia, yo.salida, git); const r = correr(git, ['pull', '--quiet', '--ff-only'], { cwd: copia, env: SIN_PREGUNTAR }); r.ok ? bien('configuración de la empresa al día') : aviso('no se pudo traer la configuración de la empresa; se sigue con la que hay: ' + ultima(r.error)); }
   } else {
     // Se baja aparte para mirarla antes de decidir: puesta en khala\instalacion, los programas ya la leerían de ahí.
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'khala-instalacion-'));
     let conf = null;
-    if (correr(git, ['clone', '--quiet', enGitHub(organizacion, repoInstalacion), tmp], { env: SIN_PREGUNTAR }).ok) { try { conf = JSON.parse(fs.readFileSync(path.join(tmp, 'khala.json'), 'utf8')); } catch { /* sin configuración */ } }
+    if (correr(git, ['clone', ...conCuenta(yo.salida), '--quiet', enGitHub(organizacion, repoInstalacion), tmp], { env: SIN_PREGUNTAR }).ok) { try { conf = JSON.parse(fs.readFileSync(path.join(tmp, 'khala.json'), 'utf8')); } catch { /* sin configuración */ } }
     nueva = Boolean(conf && conf.khala && conf.khala.version);
     if (nueva && fs.existsSync(path.join(raiz, 'khala.json'))) {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
@@ -212,9 +212,9 @@ function computadora() {
   if (nueva) {
     const dirConexiones = path.join(raiz, 'conexiones');
     if (fs.existsSync(path.join(dirConexiones, '.git'))) {
-      if (haria('traer los cambios de las conexiones de la empresa')) { const r = correr(git, ['pull', '--quiet', '--ff-only'], { cwd: dirConexiones, env: SIN_PREGUNTAR }); r.ok ? bien('conexiones de la empresa al día') : aviso('no se pudieron traer los cambios de las conexiones: ' + ultima(r.error)); }
+      if (haria('traer los cambios de las conexiones de la empresa')) { anotarCuenta(dirConexiones, yo.salida, git); const r = correr(git, ['pull', '--quiet', '--ff-only'], { cwd: dirConexiones, env: SIN_PREGUNTAR }); r.ok ? bien('conexiones de la empresa al día') : aviso('no se pudieron traer los cambios de las conexiones: ' + ultima(r.error)); }
     } else if (lee('conexiones')) {
-      if (haria(`bajar las conexiones de la empresa a ${dirConexiones}`)) { const r = correr(git, ['clone', '--quiet', enGitHub(organizacion, 'conexiones'), dirConexiones], { env: SIN_PREGUNTAR }); r.ok ? bien('conexiones de la empresa bajadas') : (falta('no se pudieron bajar las conexiones de la empresa: ' + ultima(r.error)), faltas++); }
+      if (haria(`bajar las conexiones de la empresa a ${dirConexiones}`)) { const r = correr(git, ['clone', ...conCuenta(yo.salida), '--quiet', enGitHub(organizacion, 'conexiones'), dirConexiones], { env: SIN_PREGUNTAR }); r.ok ? bien('conexiones de la empresa bajadas') : (falta('no se pudieron bajar las conexiones de la empresa: ' + ultima(r.error)), faltas++); }
     } else aviso(`la cuenta no ve un repositorio «conexiones» en ${organizacion}: esta computadora queda sin conexiones a las herramientas`);
     if (!simular) { fs.mkdirSync(agentes, { recursive: true }); fs.rmSync(path.join(raiz, 'retiro.json'), { force: true }); }
     if (haria('bajar la versión de Khala que aprobó la empresa y comprobar su huella')) subOrden('bajar');
@@ -251,8 +251,9 @@ function computadora() {
   for (const a of suyos) {
     const dir = path.join(agentes, a);
     if (!fs.existsSync(path.join(dir, '.git'))) {
-      if (haria(`bajar el agente ${a}`)) { const r = correr(git, ['clone', '--quiet', enGitHub(organizacion, a), dir]); r.ok ? bien(`agente ${a} bajado`) : (falta(`no se pudo bajar ${a}: ${r.error.split('\n').pop()}`), faltas++); }
+      if (haria(`bajar el agente ${a}`)) { const r = correr(git, ['clone', ...conCuenta(yo.salida), '--quiet', enGitHub(organizacion, a), dir]); r.ok ? bien(`agente ${a} bajado`) : (falta(`no se pudo bajar ${a}: ${r.error.split('\n').pop()}`), faltas++); }
     } else if (haria(`traer los cambios de ${a}`)) {
+      anotarCuenta(dir, yo.salida, git);
       // El instalador reescribe .claude/settings.json con otros finales de línea y git lo ve como cambiado.
       const cambios = correr(git, ['status', '--porcelain'], { cwd: dir }).salida.split(/\r?\n/).filter(Boolean);
       if (cambios.length === 1 && /\.claude\/settings\.json$/.test(cambios[0]) && correr(git, ['diff', '--quiet', '--ignore-cr-at-eol', '--', '.claude/settings.json'], { cwd: dir }).ok) correr(git, ['checkout', '--', '.claude/settings.json'], { cwd: dir });
@@ -349,7 +350,7 @@ function servidor() {
   const correo = firmaDeGit(git, haria);
 
   // 4. ¿La empresa ya está instalada? Esta orden es para la primera vez, o para repetirla en este mismo servidor.
-  const lee = (repo) => correr(git, ['ls-remote', '--exit-code', enGitHub(organizacion, repo), 'HEAD'], { env: SIN_PREGUNTAR, timeout: 30000 }).ok;
+  const lee = (repo) => correr(git, [...conCuenta(yo.salida), 'ls-remote', '--exit-code', enGitHub(organizacion, repo), 'HEAD'], { env: SIN_PREGUNTAR, timeout: 30000 }).ok;
   const yaServidor = (leer(propia) || {}).servidor === true;
   const existente = ['instalacion', `${sistema}-instalacion`].find(lee);
   if (existente && !yaServidor) { falta(`${organizacion} ya tiene su repositorio «${existente}»: la empresa ya está instalada, y esta computadora no es su servidor. Para la computadora de una persona se usa la misma orden sin --servidor. Reemplazar un servidor que se perdió todavía no lo hace el instalador`); faltas++; return; }
@@ -360,6 +361,7 @@ function servidor() {
   const crearRepositorio = (nombre, dir, descripcion) => {
     const g = (...a) => correr(git, a, { cwd: dir, env: SIN_PREGUNTAR });
     if (!fs.existsSync(path.join(dir, '.git')) && !g('init', '--quiet', '-b', 'main').ok) return 'no se pudo preparar la carpeta con git';
+    anotarCuenta(dir, yo.salida, git);
     g('add', '-A');
     if (!g('rev-parse', '--verify', '--quiet', 'HEAD').ok) { const c = g('commit', '--quiet', '-m', descripcion); if (!c.ok) return ultima(c.error || c.salida); }
     const r = correr(gh, ['repo', 'create', `${organizacion}/${nombre}`, '--private', '--description', descripcion, '--source', dir, '--push']);
@@ -390,7 +392,7 @@ function servidor() {
   // 7. Las conexiones a las herramientas: son de la empresa y nacen vacías.
   if (fs.existsSync(path.join(dirConexiones, '.git')) && lee('conexiones')) bien('las conexiones de la empresa ya tienen su repositorio');
   else if (!fs.existsSync(dirConexiones) && lee('conexiones')) {
-    if (haria(`bajar las conexiones de la empresa a ${dirConexiones}`)) { const r = correr(git, ['clone', '--quiet', enGitHub(organizacion, 'conexiones'), dirConexiones], { env: SIN_PREGUNTAR }); r.ok ? bien('conexiones de la empresa bajadas') : (falta('no se pudieron bajar las conexiones de la empresa: ' + ultima(r.error)), faltas++); }
+    if (haria(`bajar las conexiones de la empresa a ${dirConexiones}`)) { const r = correr(git, ['clone', ...conCuenta(yo.salida), '--quiet', enGitHub(organizacion, 'conexiones'), dirConexiones], { env: SIN_PREGUNTAR }); r.ok ? bien('conexiones de la empresa bajadas') : (falta('no se pudieron bajar las conexiones de la empresa: ' + ultima(r.error)), faltas++); }
   } else if (haria(`crear el repositorio privado ${organizacion}/conexiones, todavía sin ninguna conexión, y dejar su copia en ${dirConexiones}`)) {
     if (!fs.existsSync(path.join(dirConexiones, 'README.md'))) poner(path.join(dirConexiones, 'README.md'), LEEME_CONEXIONES(sistema));
     const mal = crearRepositorio('conexiones', dirConexiones, `Conexiones de ${sistema} a sus herramientas`);

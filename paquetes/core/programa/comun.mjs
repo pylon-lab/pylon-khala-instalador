@@ -47,6 +47,16 @@ export function instalacion(desde = carpetaDeTrabajo()) {
   }
 }
 
+// Con más de una cuenta de GitHub guardada en la computadora, git pregunta cuál usar, y sin nadie delante falla.
+// Cada carpeta que baja o crea Khala dice la suya. Es solo el nombre de la cuenta: no guarda ninguna llave.
+const CUENTA = 'credential.https://github.com.username';
+export const conCuenta = (cuenta) => (/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(cuenta || '') ? ['-c', `${CUENTA}=${cuenta}`] : []);
+// Si la carpeta ya dice una cuenta, se respeta.
+export function anotarCuenta(dir, cuenta, git = 'git') {
+  const g = (...a) => spawnSync(git, ['config', '--local', ...a], { cwd: dir, encoding: 'utf8', windowsHide: true });
+  if (conCuenta(cuenta).length && !(g('--get', CUENTA).stdout || '').trim()) g(CUENTA, cuenta);
+}
+
 export const nombreLimpio = (s) => (/^[a-z0-9][a-z0-9._-]*$/.test(s) ? s : null);
 
 // La persona sale del correo de git de la carpeta: lo que va antes de la arroba, en minúsculas.

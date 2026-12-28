@@ -98,21 +98,34 @@ function aprobar() {
   const huella = refs[etiqueta + '^{}'] || refs[etiqueta];
   if (!huella) fallar(`Khala ${v} no existe en el instalador (${origen}): no hay una etiqueta v${v}.`);
   const antes = c.khala || {};
-  if (antes.version === v && antes.huella === huella) return bien(`Khala ${v} ya estaba aprobada, con la misma huella`);
-  if (antes.version === v) aviso(`la etiqueta v${v} ya no apunta al commit que se aprobó antes (${antes.huella.slice(0, 10)}): alguien la movió en el instalador. Se anota el de ahora`);
-  if (!haria(`anotar Khala ${v} (huella ${huella.slice(0, 10)}) como la versión aprobada${antes.version ? `, en lugar de la ${antes.version}` : ''}, guardarlo y subirlo`)) return;
-  escribir(path.join(COPIA, 'khala.json'), { ...c, khala: { ...antes, version: v, huella } });
-  bien(`Khala ${v} anotada como la versión aprobada (huella ${huella.slice(0, 10)})`);
-  if (!fs.existsSync(path.join(COPIA, '.git'))) return aviso(`${COPIA} no es una copia de un repositorio: la aprobación quedó solo en esta computadora`);
+  const esRepo = fs.existsSync(path.join(COPIA, '.git')), ya = antes.version === v && antes.huella === huella;
+  // Ya aprobada no quiere decir subida: si la vez anterior no se pudo guardar o subir, repetir la orden lo termina.
+  // Se mira la versión del último commit, no si el archivo cambió: otro cambio a mano no es la aprobación.
+  const sinGuardar = () => { let k = {}; try { k = JSON.parse(git(['show', 'HEAD:khala.json'], COPIA).salida).khala || {}; } catch { /* todavía no está guardado */ } return k.version !== v || k.huella !== huella; };
+  const pendiente = ya && esRepo && (sinGuardar() || Number(git(['rev-list', '--count', '@{u}..HEAD'], COPIA).salida) > 0);
+  if (ya && !pendiente) return bien(`Khala ${v} ya estaba aprobada, con la misma huella`);
+  if (antes.version === v && !ya) aviso(`la etiqueta v${v} ya no apunta al commit que se aprobó antes (${antes.huella.slice(0, 10)}): alguien la movió en el instalador. Se anota el de ahora`);
+  if (ya) {
+    if (!haria(`terminar de subir la aprobación de Khala ${v}, que quedó solo en esta computadora`)) return;
+  } else {
+    if (!haria(`anotar Khala ${v} (huella ${huella.slice(0, 10)}) como la versión aprobada${antes.version ? `, en lugar de la ${antes.version}` : ''}, guardarlo y subirlo`)) return;
+    escribir(path.join(COPIA, 'khala.json'), { ...c, khala: { ...antes, version: v, huella } });
+    bien(`Khala ${v} anotada como la versión aprobada (huella ${huella.slice(0, 10)})`);
+  }
+  if (!esRepo) return aviso(`${COPIA} no es una copia de un repositorio: la aprobación quedó solo en esta computadora`);
   // Firma con lo que git tenga para esta computadora; si no tiene nada, como el servidor de una empresa, con la
   // firma del agente desde el que se corre la orden o, a falta de ese, de gobernanza o de cualquier otro agente.
   const agentes = path.join(inst.raiz, 'agentes'), deAgentes = fs.existsSync(agentes) ? fs.readdirSync(agentes).sort() : [];
   const vecinos = [process.cwd(), ...['sistema-gobernanza', ...deAgentes].map((a) => path.join(agentes, a))].filter((d) => fs.existsSync(path.join(d, '.git')));
   const firma = ['user.name', 'user.email'].flatMap((k) => { const valor = [COPIA, ...vecinos].map((d) => git(['config', k], d).salida).find(Boolean); return valor ? ['-c', `${k}=${valor}`] : []; });
-  let guardado = git(['add', '--', 'khala.json'], COPIA);
-  if (guardado.ok) guardado = git([...firma, 'commit', '--quiet', '-m', `Khala ${v} aprobada`, '--', 'khala.json'], COPIA);
-  if (!guardado.ok) return falta(`no se pudo guardar la aprobación en el repositorio de instalación: ${ultima(guardado.error || guardado.salida)}`);
-  git([...firma, 'pull', '--quiet', '--rebase', '--autostash'], COPIA).ok && git(['push', '--quiet'], COPIA).ok ? bien('subida al repositorio de instalación de la empresa: cada computadora la recibe con «bajar»') : falta('quedó guardada y no se pudo subir: súbela con git push desde ' + COPIA);
+  if (sinGuardar()) {
+    let guardado = git(['add', '--', 'khala.json'], COPIA);
+    if (guardado.ok) guardado = git([...firma, 'commit', '--quiet', '-m', `Khala ${v} aprobada`, '--', 'khala.json'], COPIA);
+    if (!guardado.ok) return falta(`no se pudo guardar la aprobación en el repositorio de instalación: ${ultima(guardado.error || guardado.salida)}`);
+  }
+  let subida = git([...firma, 'pull', '--quiet', '--rebase', '--autostash'], COPIA);
+  if (subida.ok) subida = git(['push', '--quiet'], COPIA);
+  subida.ok ? bien('subida al repositorio de instalación de la empresa: cada computadora la recibe con «bajar»') : falta(`quedó guardada en esta computadora y no se pudo subir: ${ultima(subida.error || subida.salida)}. Cuando esté resuelto, corre otra vez la misma orden y termina de subirla (${COPIA})`);
 }
 
 // ---- bajar: la versión aprobada, con su huella comprobada ----

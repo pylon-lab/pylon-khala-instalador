@@ -42,7 +42,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { instalacion, permisosDeConexion, conexionRepartida, seccionDeConexiones, PERMISOS_PUBLICADOS, MENSAJES, MENSAJES_DE_ANTES } from './comun.mjs';
+import { instalacion, permisosDeConexion, conexionRepartida, seccionDeConexiones, PERMISOS_PUBLICADOS, MENSAJES, MENSAJES_DE_ANTES, anotarCuenta } from './comun.mjs';
 
 class Falla extends Error {}
 const fallar = (t) => { throw new Falla(t); };
@@ -342,6 +342,8 @@ function crear(inst, d, extra = {}) {
   if (haria(`crear el repositorio privado ${org}/${d.nombre} y subir`)) {
     exigir(correr('git', ['init', '--quiet', '-b', 'main'], { cwd: dir }), 'git init');
     for (const c of ['user.name', 'user.email']) if (firma(c)) correr('git', ['config', c, firma(c)], { cwd: dir });
+    const cuenta = correr(gh, ['api', 'user', '--jq', '.login']);
+    if (cuenta.ok) anotarCuenta(dir, cuenta.salida);
     correr('git', ['add', '-A'], { cwd: dir });
     exigir(correr('git', ['commit', '--quiet', '-m', `${d.nombre}: agente nuevo, con el cerebro vacío`], { cwd: dir }), 'git commit');
     exigir(correr(gh, ['repo', 'create', `${org}/${d.nombre}`, '--private', '--description', d.encargo.slice(0, 300), '--source', dir, '--push']), 'no se pudo crear el repositorio');

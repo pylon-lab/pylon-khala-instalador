@@ -59,8 +59,21 @@ function empresaNueva(porque) {
   process.exit(r.status === null ? 1 : r.status);
 }
 
+// La cuenta de GitHub conectada. Con más de una guardada en la computadora, git pregunta cuál usar y sin nadie delante
+// falla; con el nombre dicho, no pregunta. Si no se puede saber, se sigue sin decirlo.
+function cuentaDeGithub() {
+  const programas = process.env.KHALA_GH ? [process.env.KHALA_GH] : ['gh', path.join(process.env.ProgramFiles || '', 'GitHub CLI', 'gh.exe'), path.join(process.env.LOCALAPPDATA || '', 'Programs', 'GitHub CLI', 'gh.exe')];
+  for (const p of programas) {
+    const [exe, a] = /\.mjs$/i.test(p) ? [process.execPath, [p]] : [p, []];
+    const r = spawnSync(exe, [...a, 'api', 'user', '--jq', '.login'], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    if (!r.error) return r.status === 0 && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test((r.stdout || '').trim()) ? r.stdout.trim() : '';
+  }
+  return '';
+}
+const cuenta = cuentaDeGithub(), conCuenta = cuenta ? ['-c', `credential.https://github.com.username=${cuenta}`] : [];
+
 // 1. La configuración de la empresa.
-const repo = ['instalacion', `${sistema}-instalacion`].find((r) => git(['clone', '--quiet', '--depth', '1', `${GITHUB}/${organizacion}/${r}.git`, path.join(paso, 'empresa')]).ok);
+const repo = ['instalacion', `${sistema}-instalacion`].find((r) => git([...conCuenta, 'clone', '--quiet', '--depth', '1', `${GITHUB}/${organizacion}/${r}.git`, path.join(paso, 'empresa')]).ok);
 if (!repo && servidor) empresaNueva(`${organizacion} todavía no tiene su repositorio de instalación: es una empresa nueva.`);
 if (!repo) salir(`esta computadora no puede leer ${organizacion}/instalacion ni ${organizacion}/${sistema}-instalacion. O la persona no conectó su cuenta de GitHub (gh auth login, y después gh auth setup-git), o no aceptó la invitación a la organización, o quien administra el sistema todavía no le dio acceso.`);
 let conf;
